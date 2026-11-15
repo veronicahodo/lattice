@@ -1,9 +1,13 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::EndpointId;
 use lattice::{
     Rhex,
     rhex::{
-        check::CheckStatus, context::RhexContext, intent::RhexIntent, signature::RhexSignature,
+        check::CheckStatus,
+        context::RhexContext,
+        intent::RhexIntent,
+        signature::{RhexSignature, RhexSignatureType},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -39,6 +43,66 @@ impl ChatterResponse {
 
     pub fn from_slice(slice: &[u8]) -> Result<Self> {
         Ok(cbor2::from_slice(slice)?)
+    }
+
+    pub fn to_string(&self) -> Result<String> {
+        let response = match &self.response {
+            ChatterResponseType::Accepted(hash) => {
+                format!("Accepted ({})", URL_SAFE_NO_PAD.encode(&hash))
+            }
+            ChatterResponseType::Appended { scope, final_hash } => format!(
+                "Appended to scope `{}`, final hash is {}",
+                scope,
+                URL_SAFE_NO_PAD.encode(final_hash)
+            ),
+            ChatterResponseType::AuthorSignResponse { intent_hash, sig } => format!(
+                "Author signed over {} with the signature being {}",
+                URL_SAFE_NO_PAD.encode(intent_hash),
+                URL_SAFE_NO_PAD.encode(&sig.sig)
+            ),
+            ChatterResponseType::UsherSignResponse {
+                usher_hash,
+                context,
+                sig,
+            } => format!(
+                "Usher stamped time as {}, then signed over {} with the signature being {}",
+                context.at,
+                URL_SAFE_NO_PAD.encode(usher_hash),
+                URL_SAFE_NO_PAD.encode(&sig.sig)
+            ),
+            ChatterResponseType::QuorumSignResponse { sig_hash, sig } => {
+                let time = match sig.t {
+                    RhexSignatureType::Quorum(time) => time,
+                    _ => bail!("Uh, wut?"),
+                };
+                format!(
+                    "Quorum signed @ {} over {}, with the sig being {}",
+                    time::print_gt(&time),
+                    URL_SAFE_NO_PAD.encode(sig_hash),
+                    URL_SAFE_NO_PAD.encode(&sig.sig)
+                )
+            }
+            ChatterResponseType::ObserverSignResponse(sig) => {
+                let time = match sig.t {
+                    RhexSignatureType::Observer(time) => time,
+                    _ => bail!("Once again... wut?"),
+                };
+                format!(
+                    "Observer signed @ {}, with the sig being {}",
+                    time::print_gt(&time),
+                    URL_SAFE_NO_PAD.encode(&sig.sig)
+                )
+            }
+            ChatterResponseType::Rejected(status) => {
+                let mut reasons = Vec::new();
+                for s in status {
+                    reasons.push(format!("{}", s.clone()));
+                }
+                format!("Rejected for these reasons: {:?}", reasons)
+            }
+        };
+        let final_str = format!("Chatter Response:\n{}\n", response);
+        Ok(final_str)
     }
 }
 

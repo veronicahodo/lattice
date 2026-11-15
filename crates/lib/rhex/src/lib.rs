@@ -155,9 +155,13 @@ impl Rhex {
 
     pub fn to_iroh(&self) -> Result<IrohRhex> {
         let sigs = Self::to_sorted(&self.sigs);
+        let context = match &self.context {
+            None => RhexContext { at: 0, s: None },
+            Some(ctx) => ctx.clone(),
+        };
         Ok(IrohRhex {
             intent: self.intent.clone(),
-            context: self.context.clone().unwrap(),
+            context,
             sigs,
         })
     }

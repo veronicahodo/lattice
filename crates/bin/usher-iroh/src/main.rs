@@ -17,9 +17,8 @@ pub mod observe;
 pub mod process;
 pub mod quorum;
 pub mod request;
-pub mod retrieve;
+pub mod response;
 pub mod server;
-pub mod system;
 pub mod trans;
 pub mod usher;
 

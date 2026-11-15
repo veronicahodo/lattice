@@ -7,9 +7,43 @@ pub fn verify_request_rhex(rhex: &Rhex) -> Result<RtRequestRhex> {
         Ok(data) => match data {
             RhexData::Binary(bin) => RtRequestRhex::from_slice(&bin)?,
             RhexData::Json(json) => serde_json::from_slice::<RtRequestRhex>(&json)?,
-            _ => bail!("verify `request:rhex` wrong data type (either ::Json or ::Binary"),
+            RhexData::None => RtRequestRhex {
+                identifiers: vec![],
+            },
+
+            _ => bail!("verify `request:rhex` wrong data type (either ::Json, ::Binary, ::None)"),
         },
     };
 
     Ok(request_rhex)
+}
+
+pub fn verify_request_head(rhex: &Rhex) -> Result<()> {
+    if rhex.data.len() == 0 {
+        return Ok(());
+    }
+    match RhexData::from_slice(&rhex.data) {
+        Err(_) => bail!("verify `request:head` failed to deCBOR ::None? Really?"),
+        Ok(data) => match data {
+            RhexData::None => return Ok(()),
+            _ => bail!(
+                "verify `request:head` had something other than ::None because crack is a thing I guess."
+            ),
+        },
+    }
+}
+
+pub fn verify_request_policy(rhex: &Rhex) -> Result<()> {
+    if rhex.data.len() == 0 {
+        return Ok(());
+    }
+    match RhexData::from_slice(&rhex.data) {
+        Err(_) => bail!("verify `request:policy` failed to deCBOR ::None? Really?"),
+        Ok(data) => match data {
+            RhexData::None => return Ok(()),
+            _ => bail!(
+                "verify `request:policy` had something other than ::None because crack is a thing I guess."
+            ),
+        },
+    }
 }

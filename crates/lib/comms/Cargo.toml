@@ -11,3 +11,5 @@ lattice = { path = "../lattice" }
 iroh = { workspace = true }
 serde = { workspace = true }
 key = { path = "../key" }
+base64 = { workspace = true }
+time = { path = "../time" }

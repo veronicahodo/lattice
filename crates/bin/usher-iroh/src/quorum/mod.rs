@@ -13,8 +13,6 @@ use lattice::{
 
 use comms::chatter::{ChatterResponse, ChatterResponseType};
 
-pub mod sign;
-
 pub fn sign_as_quorum(
     address: &PublicKey,
     enclave: &Enclave,

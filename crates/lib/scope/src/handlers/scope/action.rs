@@ -3,7 +3,7 @@ use rhex::{Rhex, data::RhexData, intent::RhexIntent, rt_structs::scope::RtScopeC
 
 use crate::handlers;
 
-pub fn action_scope_genesis(_rhex_data: &RhexData) -> Result<()> {
+pub fn action_scope_genesis() -> Result<()> {
     // Stub. `scope:genesis` doesn't cause any action at this point
 
     Ok(())

@@ -40,11 +40,13 @@ async fn submit_requests(
         let response: Vec<ChatterResponse> = cbor2::from_slice(&response_bytes)?;
         responses.extend(response.clone());
 
-        println!(
-            "Response from 💠{}: {:?}",
-            Key::sigil_id(req.address.as_bytes()),
-            response
-        );
+        println!("Response from 💠{}:", Key::sigil_id(req.address.as_bytes()));
+        for r in response {
+            println!("{}", r.to_string()?);
+            for out in r.payload {
+                println!("{}", out.pretty_print());
+            }
+        }
     }
     Ok(responses)
 }

@@ -189,6 +189,7 @@ impl RtPolicySet {
     }
 
     pub fn get_window(&self, rt: &String, groups: &Vec<String>) -> anyhow::Result<u64> {
+        println!("GetWindow Policy {:?}", self);
         for rule in &self.rules {
             if rule.valid(rt, groups)? {
                 return Ok(rule.window);

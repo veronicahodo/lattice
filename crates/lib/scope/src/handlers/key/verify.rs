@@ -1,9 +1,11 @@
 use anyhow::{Result, bail};
+use iroh::PublicKey;
 use rhex::{
     Rhex,
     data::RhexData,
     rt_structs::key::{RtKeyGrant, RtKeyRevoke},
 };
+use serde_json::Value;
 
 use crate::Scope;
 
@@ -14,6 +16,31 @@ pub fn verify_key_grant(rhex: &Rhex, scope: &Scope) -> Result<RtKeyGrant> {
     };
     let key_grant = match data {
         RhexData::Binary(bin) => RtKeyGrant::from_slice(&bin)?,
+        RhexData::Mixed { meta, binary } => {
+            let keys: Vec<PublicKey> = cbor2::from_slice(&binary)?;
+            let json: Value = serde_json::from_slice(&meta)?;
+            let groups = match json.get("groups") {
+                None => bail!("Groups not set in `key:grant` ::Mixed"),
+                Some(groups) => match groups.as_array() {
+                    None => bail!("Groups empty in `key:grant` ::Mixed"),
+                    Some(array) => array,
+                },
+            };
+            let exp = match json.get("exp") {
+                None => 1_000_000_000_000_000 as u64,
+                Some(time) => time.as_u64().unwrap(),
+            };
+            let mut groups_string = Vec::new();
+            for group in groups {
+                groups_string.push(group.as_str().unwrap().to_string());
+            }
+            RtKeyGrant {
+                groups: groups_string,
+                keys,
+                eff: rhex.context.clone().unwrap().at,
+                exp,
+            }
+        }
         _ => bail!("Wrong data type on verify `key:grant`"),
     };
 

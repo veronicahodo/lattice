@@ -7,6 +7,7 @@ mod build;
 mod cli;
 mod finalize;
 mod genesis;
+mod get_head;
 mod submit;
 mod view;
 
@@ -24,8 +25,12 @@ async fn main() {
             rt,
             data,
             output,
+            get_head,
         } => {
-            let status = build::build(prev, scope, author, usher, schema, rt, data, output);
+            let status = build::build(
+                prev, scope, author, usher, schema, rt, data, output, get_head,
+            )
+            .await;
             if let Err(e) = status {
                 eprintln!("{e}");
             }

@@ -5,7 +5,9 @@ use base64::Engine as _;
 use iroh::PublicKey;
 use scope::rhex::{Rhex, data::RhexData};
 
-pub fn build(
+use crate::get_head;
+
+pub async fn build(
     prev: Option<String>,
     scope: String,
     author: String,
@@ -14,7 +16,19 @@ pub fn build(
     rt: String,
     data: Option<String>,
     output: String,
+    get_head: bool,
 ) -> Result<()> {
+    let author = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(author)
+        .unwrap();
+    println!("{}: {:?}", author.len(), author);
+    let author = PublicKey::from_bytes(author[..].try_into()?)?;
+    println!("Author stored");
+    let usher = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(usher)
+        .unwrap();
+    let usher = PublicKey::from_bytes(usher[..].try_into()?)?;
+
     // First, make sure we can get the data payload from the string
     let data_slice = match &data {
         Some(d) => fs::read(d)?,
@@ -28,29 +42,24 @@ pub fn build(
         None
     };
     let mut rhex = Rhex::new();
-    let prev = match prev {
-        // Take the base64 of the previous hash and decode it
-        Some(p) => Some(
-            base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(p)
-                .unwrap()
-                .try_into()
-                .unwrap(),
-        ),
-        None => None,
+    let prev_hash = if get_head {
+        get_head::get_head_from_lattice(&author, &usher, &scope).await?
+    } else {
+        match prev {
+            // Take the base64 of the previous hash and decode it
+            Some(p) => Some(
+                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(p)
+                    .unwrap()
+                    .try_into()
+                    .unwrap(),
+            ),
+            None => None,
+        }
     };
+
     // Same for author's and usher's public keys
-    let author = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(author)
-        .unwrap();
-    println!("{}: {:?}", author.len(), author);
-    let author = PublicKey::from_bytes(author[..].try_into()?)?;
-    println!("Author stored");
-    let usher = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(usher)
-        .unwrap();
-    let usher = PublicKey::from_bytes(usher[..].try_into()?)?;
-    rhex.intent.prev = prev;
+    rhex.intent.prev = prev_hash;
     rhex.intent.scope = scope;
     rhex.intent.author = author;
     rhex.intent.usher = usher;

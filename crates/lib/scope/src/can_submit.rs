@@ -1,6 +1,4 @@
-use crate::policy::Policy;
-
-impl Policy {
+/*impl Policy {
     /// # Policy Can Submit
     /// This returns true if the record type is appendable
     /// by the specified group. This will also match wildcards
@@ -30,4 +28,4 @@ impl Policy {
         }
         false
     }
-}
+}*/

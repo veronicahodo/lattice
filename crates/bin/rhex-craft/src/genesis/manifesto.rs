@@ -69,7 +69,7 @@ pub fn make_manifesto_entry(
 
     rhex.curr = Some(rhex.calc_curr());
 
-    let path = format!("{}/manifesto_{}.rhex", output, count);
+    let path = format!("{}manifesto_{}.rhex", output, count);
     println!("Path: {}", path);
     rhex.single_disk_put(&path.as_str())?;
     Ok(rhex.curr.unwrap())

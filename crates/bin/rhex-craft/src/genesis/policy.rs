@@ -1,16 +1,13 @@
 use anyhow::Result;
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use scope::{
-    policy::Policy,
-    rhex::{
-        Rhex,
-        context::RhexContext,
-        data::RhexData,
-        intent::RhexIntent,
-        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
-    },
-    rule::Rule,
+use scope::rhex::{
+    Rhex,
+    context::RhexContext,
+    data::RhexData,
+    intent::RhexIntent,
+    rt_structs::policy::{RtPolicySet, Rule},
+    signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
 };
 
 pub fn first_policy(
@@ -19,7 +16,7 @@ pub fn first_policy(
     enclave: &Enclave,
     output: &String,
 ) -> Result<[u8; 32]> {
-    let policy = Policy {
+    let policy = RtPolicySet {
         desc: "Inital Lattice Policy Set".to_string(),
         rules: vec![Rule {
             append: vec!["world_line_zero".to_string()],
@@ -28,6 +25,7 @@ pub fn first_policy(
             quorum: vec!["world_line_zero".to_string(), "root_group".to_string()],
             delay: 1_000,
             rt: vec![
+                "request:*".to_string(),
                 "policy:*".to_string(),
                 "key:*".to_string(),
                 "usher:*".to_string(),

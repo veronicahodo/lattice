@@ -24,6 +24,8 @@ pub enum Commands {
         rt: String,
         #[arg(long)]
         data: Option<String>,
+        #[arg(long)]
+        get_head: bool,
         output: String,
     },
     Finalize {

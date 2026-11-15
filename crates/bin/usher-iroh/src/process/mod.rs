@@ -10,10 +10,6 @@ use crate::{
     usher::{self},
 };
 
-pub mod action;
-pub mod verify;
-pub mod walk;
-
 pub async fn process_rhex(
     chatter: &Vec<ChatterRequest>,
     config: &UsherIrohConfig,

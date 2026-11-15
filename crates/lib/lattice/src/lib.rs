@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
+use anyhow::Result;
 pub use scope;
 pub use scope::rhex;
 pub use scope::rhex::Rhex;
+use scope::rhex::data::RhexData;
 pub use usher;
 
 pub mod bootstrap;
@@ -44,5 +46,38 @@ impl Lattice {
         self.scopes = HashMap::new();
         self.ushers = HashMap::new();
         self.gt = 0;
+    }
+
+    pub fn process_lattice_changes(
+        &mut self,
+        rhex: &Rhex,
+        scopes_path: &String,
+        verbose: &bool,
+    ) -> Result<()> {
+        match rhex.intent.rt.as_str() {
+            "lattice:genesis" => {
+                self.walk_lattice_genesis(rhex, verbose)?;
+            }
+            "lattice:manifesto" => {
+                // Do nothing... it's equivalent to `record:markdown`
+            }
+
+            "scope:create" => {
+                handlers::scope::walk::walk_scope_create(
+                    &RhexData::from_slice(&rhex.data).unwrap(),
+                    self,
+                )?;
+            }
+            "scope:update" => {
+                handlers::scope::walk::walk_scope_update(
+                    rhex,
+                    &format!("{}{}/", scopes_path, rhex.intent.scope),
+                    self,
+                )?;
+            }
+            _ => {}
+        };
+
+        Ok(())
     }
 }

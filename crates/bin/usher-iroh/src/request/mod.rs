@@ -1,48 +1,82 @@
 use anyhow::{Result, bail};
-use key::enclave::Enclave;
+// use key::enclave::Enclave;
 use lattice::{
-    Lattice, Rhex,
+    Lattice,
+    Rhex,
     rhex::{
         data::RhexData,
-        intent::RhexIntent,
-        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+        //intent::RhexIntent,
+        //signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
     },
-    scope::Scope,
+    //scope::Scope,
 };
 
 use crate::config::UsherIrohConfig;
+
+pub mod head;
+pub mod policy;
+pub mod rhex;
 
 pub fn process_request(
     lattice: &Lattice,
     rhex: &Rhex,
     config: &UsherIrohConfig,
-    enclave: &Enclave,
 ) -> Result<Vec<Rhex>> {
     let scope = lattice.scopes.get(&rhex.intent.scope);
-    let scope_filename = if scope.is_none() {
-        bail!("We don't have this scope")
+    let scope = if scope.is_none() {
+        bail!("We don't have this scope");
     } else {
-        if scope.unwrap().name.as_str() == "" {
-            "-root-/".to_string()
-        } else {
-            format!("{}/", scope.unwrap().name)
+        scope.unwrap()
+    };
+
+    let scope_name_dir = match scope.name.as_str() {
+        "" => "-root-".to_string(),
+        _ => scope.name.clone(),
+    };
+
+    let mut response_rhex = Rhex::reply_to(rhex, &"".to_string(), &None, &RhexData::None)?;
+
+    let response = match rhex.intent.rt.as_str() {
+        "request:rhex" => {
+            let chain = rhex::request_rhex(
+                rhex,
+                &format!("{}{}/", config.scopes, scope_name_dir),
+                scope,
+            )?;
+            chain
+        }
+        "request:policy" => {
+            let policy = policy::request_policy(rhex, scope)?;
+            let data = RhexData::Binary(policy.to_vec()?);
+            response_rhex.intent.rt = "response:policy".to_string();
+            response_rhex.intent.schema = Some("rhex://schema.response.policy/@0".to_string());
+            response_rhex.data = data.to_vec()?;
+            response_rhex.intent.data_hash = Some(data.get_data_hash());
+            vec![response_rhex]
+        }
+        "request:head" => {
+            let head = head::request_head(rhex, scope)?;
+            let data = RhexData::Binary(cbor2::to_canonical_vec(&head)?);
+            response_rhex.intent.rt = "response:head".to_string();
+            response_rhex.intent.schema = Some("rhex://schema.response.head/@0".to_string());
+            response_rhex.data = data.to_vec()?;
+            response_rhex.intent.data_hash = Some(data.get_data_hash());
+            vec![response_rhex]
+        }
+        _ => {
+            vec![]
         }
     };
-    let scope = scope.unwrap();
-    Ok(match rhex.intent.rt.as_str() {
+
+    Ok(response)
+    /*Ok(match rhex.intent.rt.as_str() {
         "request:rhex" => request_rhex(&format!("{}{}", &config.scopes, &scope_filename), &scope)?,
         "request:policy" => vec![request_policy(scope, rhex, enclave)?],
         _ => vec![],
-    })
+    })*/
 }
 
-fn request_rhex(path: &String, scope: &Scope) -> Result<Vec<Rhex>> {
-    // FIXME: This should really process filters provided by the
-    // submitted R⬢
-    Ok(scope.slurp_scope(path)?)
-}
-
-fn request_policy(scope: &Scope, rhex: &Rhex, enclave: &Enclave) -> Result<Rhex> {
+/* fn request_policy(scope: &Scope, rhex: &Rhex, enclave: &Enclave) -> Result<Rhex> {
     let time = time::get_current_time();
     let mut intent = RhexIntent::new();
     intent.scope = scope.name.clone();
@@ -73,4 +107,4 @@ fn request_policy(scope: &Scope, rhex: &Rhex, enclave: &Enclave) -> Result<Rhex>
         &Some(data),
     );
     Ok(rhex)
-}
+} */

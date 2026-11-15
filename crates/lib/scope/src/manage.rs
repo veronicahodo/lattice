@@ -1,7 +1,7 @@
 use anyhow::Result;
-use rhex::{Rhex, rt_structs::policy::RtPolicySet};
+use rhex::Rhex;
 
-use crate::Scope;
+use crate::{Scope, handlers};
 
 impl Scope {
     /// # process_scope_changes(self, rhex)
@@ -9,31 +9,43 @@ impl Scope {
     /// This takes a R⬢ and sees if it makes any modifications to
     /// the scope's access, ushers, and status.
     ///
-    pub fn process_scope_changes(&mut self, rhex: &Rhex) -> Result<ScopeUpdateStatus> {
-        let status = match rhex.intent.rt.as_str() {
-            "lattice:genesis" => self.process_lattice_genesis(rhex),
-            "scope:genesis" => Ok(()),
-            "key:grant" => self.process_key_grant(rhex),
-            "key:revoke" => self.process_key_revoke(rhex),
-            "usher:assign" => self.process_usher_assign(rhex),
-            "usher:revoke" => self.process_usher_revoke(rhex),
-            "policy:set" => {
-                let policy = RtPolicySet::process_policy_set(rhex)?;
-                self.policy_map
-                    .push((rhex.context.clone().unwrap().at, policy));
-                Ok(())
-            }
-            "scope:create" => {
-                //let _scope = scope::create::spawn_scope(rhex)?;
-                Ok(())
-            }
-            _ => {
-                self.head = Some(rhex.curr.unwrap());
-                return Ok(ScopeUpdateStatus::NotUsed);
-            }
-        };
-        self.head = Some(rhex.curr.unwrap());
-        Ok(ScopeUpdateStatus::from(status))
+    pub fn process_scope_changes(&mut self, rhex: &Rhex) -> Result<()> {
+        match rhex.intent.rt.as_str() {
+            "scope:request" => handlers::scope::walk::walk_scope_request(rhex)?,
+            "scope:genesis" => handlers::scope::walk::walk_scope_genesis()?,
+            "scope:end" => {}
+
+            "key:grant" => handlers::key::walk::walk_key_grant(rhex, self)?,
+            "key:revoke" => handlers::key::walk::walk_key_revoke(rhex, self)?,
+
+            "usher:assign" => handlers::usher::walk::walk_usher_assign(rhex, self)?,
+            "usher:dismiss" => handlers::usher::walk::walk_usher_dismiss(rhex, self)?,
+
+            "policy:set" => handlers::policy::walk::walk_policy_set(rhex, self)?,
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    pub fn process_scope_append(&mut self, rhex: &Rhex) -> Result<Vec<Rhex>> {
+        let mut output = Vec::new();
+        match rhex.intent.rt.as_str() {
+            "scope:request" => output.push(handlers::scope::action::action_scope_request(rhex)?),
+            "scope:genesis" => handlers::scope::action::action_scope_genesis()?,
+            "scope:end" => {}
+
+            "key:grant" => handlers::key::action::action_key_grant()?,
+            "key:revoke" => handlers::key::action::action_key_revoke()?,
+
+            "usher:assign" => handlers::usher::action::action_usher_assign(rhex)?,
+            "usher:dismiss" => handlers::usher::action::action_usher_dismiss(rhex)?,
+
+            "policy:set" => handlers::policy::action::action_policy_set()?,
+            _ => {}
+        }
+
+        Ok(output)
     }
 }
 

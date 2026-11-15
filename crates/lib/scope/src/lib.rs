@@ -5,12 +5,9 @@ use crate::membership::Membership;
 use anyhow::Result;
 use iroh::PublicKey;
 pub use rhex;
-use rhex::{
-    Rhex,
-    rt_structs::{
-        policy::RtPolicySet,
-        usher::{UsherRole, UsherStatus},
-    },
+use rhex::rt_structs::{
+    policy::RtPolicySet,
+    usher::{UsherRole, UsherStatus},
 };
 
 pub mod append;
@@ -23,7 +20,6 @@ pub mod get_policy_at;
 pub mod handlers;
 pub mod manage;
 pub mod membership;
-pub mod policy;
 pub mod process_key;
 pub mod rule;
 pub mod ushers;
@@ -89,13 +85,5 @@ impl Scope {
             head: None,
             updated: 0,
         })
-    }
-
-    /// # slurp_scope(&mut self, path)
-    /// This takes a Rhex chain named "{scopes}/{scope_name}/"
-    /// and loads in into a Vec.
-    ///
-    pub fn slurp_scope(&self, path: &String) -> Result<Vec<Rhex>> {
-        Ok(Rhex::chain_from_disk(path)?)
     }
 }

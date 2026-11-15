@@ -10,7 +10,7 @@ use scope::{
         rt_structs::usher::{UsherRole, UsherStatus},
     },
 };
-use transform::registry::TransformRegistry;
+// use transform::registry::TransformRegistry;
 use util::verbose_println;
 
 use crate::Lattice;
@@ -19,7 +19,7 @@ impl Lattice {
     pub fn build_from_disk(
         &mut self,
         path: &String,
-        trans_reg: &TransformRegistry,
+        // trans_reg: &TransformRegistry,
         verbose: bool,
     ) -> Result<()> {
         print!("Loading scopes from {}", path);
@@ -56,7 +56,7 @@ impl Lattice {
             };
 
             if verbose {
-                print!("\t🌐 Loading scope: {}...", scope_path);
+                println!("    🌐 Loading scope: {}...", scope_path);
             } else {
                 print!(".");
             }
@@ -67,18 +67,20 @@ impl Lattice {
                 cbor2::from_slice(&rchain_bin)?
             };
 
-            let scope = Scope::walk_rhex(
-                &rchain[0].intent.scope.clone(),
-                rchain[0].intent.author.clone(),
-                &rchain,
-                trans_reg,
-                verbose,
-            )?;
+            let scope_string = &rchain[0].intent.scope;
 
-            self.scopes.insert(scope.name.clone(), scope.clone());
+            for rhex in &rchain {
+                self.process_lattice_changes(rhex, path, &verbose)?;
+            }
+
+            let scope = self.scopes.get_mut(scope_string).unwrap();
+            for rhex in &rchain {
+                scope.process_scope_changes(&rhex)?;
+                scope.head = rhex.curr;
+            }
             verbose_println("done!".to_string(), verbose);
             if verbose {
-                println!("{:#?}", scope);
+                println!("{}", scope_string);
             }
         }
 
@@ -86,7 +88,7 @@ impl Lattice {
         let len = self.scopes.len();
         if len == 0 {
             let genesis_key = PublicKey::from_bytes(&Lattice::GENESIS_KEY)?;
-            let mut new_root = Scope::new(&"".to_string(), &genesis_key)?;
+            let mut new_root: Scope = Scope::new(&"".to_string(), &genesis_key)?;
             new_root.add_membership(
                 "world_line_zero".to_string(),
                 vec![genesis_key],

@@ -4,8 +4,9 @@ use rhex::{Rhex, check::CheckStatus, rt_structs::policy::RtPolicySet};
 use transform::{
     descriptor::DescriptorAction, output::TransformOutput, registry::TransformRegistry,
 };
+use util::verbose_println;
 
-use crate::{Scope, manage::ScopeUpdateStatus, membership::Membership};
+use crate::{Scope, membership::Membership};
 
 impl Scope {
     /// # walk(self, init_key, rhex)
@@ -22,9 +23,9 @@ impl Scope {
         verbose: bool,
     ) -> Result<Self> {
         // build the inital Scope
-        if verbose {
-            println!("Constructing scope {}...", name);
-        }
+
+        verbose_println(format!("Constructing scope {}...", name), verbose);
+
         let mut scope = Scope::new(name, &init_key)?;
 
         // We set the initial policy. These defaults will set the
@@ -76,8 +77,8 @@ impl Scope {
             if status[0] != CheckStatus::Success {
                 bail!(format!("Position: {}, Error: {:?}", pos, status[0]));
             }
-            let result = scope.process_scope_changes(r)?;
-            match result {
+            let _result = scope.process_scope_changes(r)?;
+            /* match result {
                 ScopeUpdateStatus::Failed(err) => {
                     bail!(format!(
                         "Update Scope Failed - Position: {}, Error: {}",
@@ -85,7 +86,7 @@ impl Scope {
                     ));
                 }
                 _ => { /* ??? */ }
-            }
+            } */
 
             // Get the transforms we need for this scope/rt combo
             let triggers = trans_reg.triggers.get(&DescriptorAction::Validate);

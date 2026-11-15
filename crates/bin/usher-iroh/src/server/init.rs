@@ -49,13 +49,13 @@ where
 /// scopes and verifies everything is hunky dory before we kick off
 /// the listener
 ///
-pub fn init_lattice(config: &UsherIrohConfig, registry: &TransformRegistry) -> Result<Lattice> {
+pub fn init_lattice(config: &UsherIrohConfig, _registry: &TransformRegistry) -> Result<Lattice> {
     let lattice = if config.rebuild {
         println!("Starting rebuild from bootstrap at {}...", config.bootstrap);
         server::rebuild::rebuild(config).unwrap()
     } else {
         let mut building_lattice = Lattice::new();
-        building_lattice.build_from_disk(&config.scopes, registry, config.verbose)?;
+        building_lattice.build_from_disk(&config.scopes, /* registry, */ config.verbose)?;
         building_lattice
     };
     println!(

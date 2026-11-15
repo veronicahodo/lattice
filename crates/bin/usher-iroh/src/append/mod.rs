@@ -1,7 +1,15 @@
 use anyhow::{Result, anyhow, bail};
 use comms::chatter::{ChatterResponse, ChatterResponseType};
 use key::enclave::Enclave;
-use lattice::{Lattice, Rhex, rhex::check::CheckStatus};
+// use key::enclave::Enclave;
+use lattice::{
+    Lattice, Rhex,
+    rhex::{
+        check::CheckStatus,
+        intent::RhexIntent,
+        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+    },
+};
 use transform::{descriptor::DescriptorAction, registry::TransformRegistry};
 
 use crate::{append::store::append_disk, config::UsherIrohConfig, request, trans};
@@ -18,11 +26,26 @@ pub async fn submit_rhex(
     let time = time::get_current_time();
 
     if is_request(&rhex) {
-        let result = request::process_request(lattice, rhex, config, enclave)?;
+        println!("Received request: {}", rhex.intent.rt);
+        let result = request::process_request(lattice, rhex, config)?;
+        let mut signed = Vec::new();
+        for r in result {
+            let mut rclone = r.clone();
+            let sig = enclave.sign(&r.intent.author, &rhex.get_hash(RhexSignatureType::Author))?;
+            rclone.sigs.push(RhexSignature {
+                pk: AgileKey {
+                    algo: RhexSigAlgo::Ed25519,
+                    key_bytes: rhex.intent.author.to_vec(),
+                },
+                sig: sig.to_vec(),
+                t: RhexSignatureType::Author,
+            });
+            signed.push(rclone);
+        }
         return Ok(ChatterResponse {
             version: 0,
             response: ChatterResponseType::Accepted(rhex.intent.get_hash()),
-            payload: result,
+            payload: signed,
         });
     }
 
@@ -41,9 +64,12 @@ pub async fn submit_rhex(
             });
         }
         scope.process_scope_changes(rhex)?;
+        let _process_out = scope.process_scope_append(rhex)?;
     }
 
-    let output: (CheckStatus, Vec<lattice::rhex::intent::RhexIntent>) =
+    lattice.process_lattice_changes(rhex, &config.scopes, &config.verbose)?;
+
+    let output: (CheckStatus, Vec<RhexIntent>) =
         trans::fire_transforms(rhex, trans_reg, DescriptorAction::Appending)?;
     if output.0 != CheckStatus::Success {
         bail!("Failed transform actions");
@@ -51,23 +77,24 @@ pub async fn submit_rhex(
 
     append_disk(rhex, &config.scopes).await?;
     let scope = lattice.scopes.get_mut(&rhex.intent.scope).unwrap();
-    scope.head = Some(rhex.curr.unwrap());
+    let head = rhex.curr.unwrap();
+    scope.head = Some(head.clone());
 
     Ok(ChatterResponse {
         version: 0,
-        response: ChatterResponseType::Accepted(rhex.curr.unwrap()),
+        response: ChatterResponseType::Appended {
+            scope: rhex.intent.scope.clone(),
+            final_hash: head.clone(),
+        },
         payload: vec![],
     })
 }
 
 fn is_request(rhex: &Rhex) -> bool {
-    if rhex.intent.prev.is_none() {
-        return false;
-    }
     let request_types = [
         "request:rhex",
         "request:data",
-        "request:full",
+        "request:policy",
         "request:head",
     ];
     request_types.contains(&rhex.intent.rt.as_str())
