@@ -32,7 +32,7 @@ pub fn first_policy(
                 "scope:*".to_string(),
                 "record:markdown".to_string(),
             ],
-            window: 10_000,
+            window: 100_000,
         }],
         eff: 1,
         exp: 1_000_000_000_000_000,

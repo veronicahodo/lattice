@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LGateway — R⬢ DAG Console</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="min-h-screen antialiased">
+  <div id="appHeader"></div>
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div id="appTabs"></div>
+
+    <!-- SCOPE BROWSER -->
+    <section id="tab-scope" class="tab-panel space-y-4">
+      <form id="scopeFetchForm" class="lg-card p-3 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+        <div class="lg-surface-alt flex items-center gap-2 flex-1 min-w-0 px-3 py-2">
+          <span class="text-xs font-semibold lg-accent-text mono shrink-0">rhex://</span>
+          <input id="fetchScopeName" type="text" placeholder="scope.name (blank = root)"
+            class="w-full bg-transparent text-sm mono focus:outline-none" />
+        </div>
+        <div class="lg-surface-alt flex items-center gap-2 flex-1 min-w-0 px-3 py-2">
+          <span class="text-xs lg-muted shrink-0">IDs:</span>
+          <input id="fetchIdentifiers" type="text" placeholder="Comma-separated identifiers (optional)"
+            class="w-full bg-transparent text-xs mono focus:outline-none" />
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button id="openBrowsingKeyModalBtn" type="button" class="lg-btn lg-btn-secondary">
+            Key: <span id="activeBrowsingKeyLabel">Default (Usher)</span>
+          </button>
+          <button type="submit" class="lg-btn lg-btn-primary">Browse</button>
+        </div>
+      </form>
+
+      <div class="lg-card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-base font-semibold">R⬢ Records</h3>
+            <p id="scopeResponseMeta" class="text-xs lg-muted">Click any record icon to explode its full R⬢ details.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="toggleAllRhexBtn" type="button" class="lg-btn lg-btn-secondary">Expand All</button>
+            <span id="rhexCountBadge" class="lg-pill">0 records</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3" style="border-bottom:var(--lg-bw) solid var(--lg-border)">
+          <div class="lg-surface-alt flex items-center gap-2 flex-1 min-w-0 px-3 py-1.5">
+            <span class="text-[11px] lg-muted shrink-0">rt filter:</span>
+            <input id="rtFilterInput" type="text" placeholder="e.g. policy:set, membership:grant (dims others)"
+              class="w-full bg-transparent text-xs mono focus:outline-none" />
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button type="button" data-rt-preset="" class="rt-preset-btn lg-pill lg-pill-on">All</button>
+            <button type="button" data-rt-preset="membership, key, grant, revoke, sigil" class="rt-preset-btn lg-pill">Auth / Keys</button>
+            <button type="button" data-rt-preset="genesis, policy, schema, transform, usher" class="rt-preset-btn lg-pill">Mechanical</button>
+            <button type="button" data-rt-preset="time, observer, context, date" class="rt-preset-btn lg-pill">Date / Time</button>
+          </div>
+        </div>
+
+        <div id="rhexListContainer" class="space-y-4"></div>
+      </div>
+    </section>
+
+    <!-- APPEND RHEX -->
+    <section id="tab-append" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 lg-card p-5 sm:p-6">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-base font-semibold">Compose &amp; Submit R⬢</h3>
+            <p class="text-xs lg-muted mono">POST /append</p>
+          </div>
+          <div class="lg-surface-alt px-2.5 py-1 text-[11px] mono lg-muted">
+            prev: <span id="collectedPrevText" class="lg-accent-text">(not collected)</span>
+          </div>
+        </div>
+
+        <form id="appendForm" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-8">
+              <label for="appendScope" class="block text-xs mb-1">scope</label>
+              <input id="appendScope" type="text" placeholder="scope (blank = root)" class="lg-input mono" />
+            </div>
+            <div class="sm:col-span-4">
+              <button id="collectHeadBtn" type="button" class="lg-btn lg-btn-secondary w-full">Collect Head</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-5">
+              <label for="appendRt" class="block text-xs mb-1">rt (record_type)</label>
+              <input id="appendRt" type="text" required value="policy:set" class="lg-input mono" />
+            </div>
+            <div class="sm:col-span-3">
+              <button id="loadRtTemplateBtn" type="button" class="lg-btn lg-btn-secondary w-full">Load Template</button>
+            </div>
+            <div class="sm:col-span-4">
+              <label for="appendSchema" class="block text-xs mb-1">schema</label>
+              <input id="appendSchema" type="text" placeholder="schema" class="lg-input mono" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <select id="appendAuthorSelect" class="lg-input mono"><option value="__custom__">Custom pubkey...</option></select>
+              <input id="appendAuthorCustom" type="text" placeholder="Custom author pubkey" class="hidden mt-2 lg-input mono" />
+            </div>
+            <div>
+              <select id="appendUsherSelect" class="lg-input mono"><option value="__custom__">Custom pubkey...</option></select>
+              <input id="appendUsherCustom" type="text" placeholder="Custom usher pubkey" class="hidden mt-2 lg-input mono" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input id="appendDataHash" type="text" required placeholder="data_hash (auto-filled on Attach)" class="lg-input mono" />
+            <select id="appendRequestType" class="lg-input">
+              <option value="0">0 — Full Cycle (0 → 4)</option>
+              <option value="1">1 — Author Sign Only</option>
+              <option value="2">2 — Up to Usher Sign</option>
+              <option value="3">3 — Up to Quorum / Observer</option>
+              <option value="4">4 — Final Submit</option>
+            </select>
+          </div>
+
+          <input id="appendToken" type="text" placeholder="Optional delegation token (base64url)" class="lg-input mono" />
+
+          <div class="pt-3 flex flex-wrap items-center justify-between gap-3" style="border-top:var(--lg-bw) solid var(--lg-border)">
+            <div class="flex items-center gap-2">
+              <button type="submit" class="lg-btn lg-btn-primary">Submit to DAG</button>
+              <button id="resetLightsBtn" type="button" class="lg-btn lg-btn-secondary">Reset</button>
+            </div>
+            <div class="lg-surface-alt flex items-center gap-2.5 px-3 py-2">
+              <div id="stageLightsList" class="flex items-center gap-2">
+                <span data-stage="0" title="0: Awaiting" class="lg-light cursor-help"></span>
+                <span data-stage="1" title="1: Author signed successfully" class="lg-light cursor-help"></span>
+                <span data-stage="2" title="2: Usher signed successfully" class="lg-light cursor-help"></span>
+                <span data-stage="3" title="3: Yellow = Acquiring quorum · Green = Quorum met" class="lg-light cursor-help"></span>
+                <span data-stage="4" title="4: Final submission successful" class="lg-light cursor-help"></span>
+              </div>
+              <button id="togglePipelineDetailsBtn" type="button" class="text-[11px] lg-accent-text hover:underline cursor-pointer">Details</button>
+            </div>
+          </div>
+
+          <div id="pipelineDetailsBox" class="hidden lg-surface-alt p-3 text-xs space-y-1.5">
+            <div class="lg-muted">0: Awaiting · 1: Author Signed · 2: Usher Signed · 3: Quorum (Yellow/Green) · 4: Final Submit</div>
+            <div id="appendResponseBox" class="mono lg-accent-text">Ready.</div>
+          </div>
+        </form>
+      </div>
+
+      <div class="lg:col-span-5 lg-card p-5 sm:p-6 flex flex-col justify-between space-y-4">
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-semibold">Record Template Builder</h3>
+              <p class="text-xs lg-muted">Pulled from <span class="mono lg-accent-text">rt</span> · serialize &amp; attach</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <label for="tplVersion" class="text-xs lg-muted">v</label>
+              <input id="tplVersion" type="number" min="0" max="65535" value="1" class="lg-input w-14 mono text-center" />
+            </div>
+          </div>
+          <div id="tplFieldsContainer" class="space-y-3"></div>
+          <div class="flex items-center justify-between gap-2">
+            <button id="attachTemplateDataBtn" type="button" class="lg-btn lg-btn-primary">Attach Serialized Data</button>
+            <span id="attachedStatusBadge" class="text-xs lg-muted mono">Not attached</span>
+          </div>
+        </div>
+        <pre id="serializedPreview" class="lg-surface-alt p-3 text-xs lg-accent-text mono overflow-x-auto max-h-40">{}</pre>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab-panel hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="lg-card p-6 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-semibold">Enclave Key Store</h3>
+            <p class="text-xs lg-muted">Sync keys from <span class="mono">GET /keys</span></p>
+          </div>
+          <button id="refreshKeysBtn" type="button" class="lg-btn lg-btn-primary">Refresh Key Store</button>
+        </div>
+        <div id="settingsKeysList" class="space-y-2 text-xs"></div>
+      </div>
+
+      <div class="lg-card p-6 space-y-4">
+        <h3 class="text-base font-semibold">Theme &amp; Project Info</h3>
+        <div class="flex flex-wrap gap-2">
+          <button id="openAboutBtn" type="button" class="lg-btn lg-btn-secondary">About</button>
+          <button id="openVeronicaBtn" type="button" class="lg-btn lg-btn-secondary">A note from Veronica</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="appModals"></div>
+
+  <script src="/static/ui_kit.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

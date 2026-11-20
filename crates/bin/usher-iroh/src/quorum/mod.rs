@@ -29,13 +29,13 @@ pub fn sign_as_quorum(
     let time = time::get_current_time();
     let status = scope.full_check(&rhex)?;
 
-    if status.len() != 1 && status[0] != CheckStatus::Success {
+    if status != [CheckStatus::Success] {
         return Ok(ChatterResponse {
             version: 0,
-            response: ChatterResponseType::Rejected(vec![]),
+            response: ChatterResponseType::Rejected(status),
             payload: vec![],
         });
-    };
+    }
     let sig_hash = rhex.get_hash(RhexSignatureType::Quorum(time));
     let sig_bytes = enclave.sign(address, &sig_hash)?;
     Ok(ChatterResponse {

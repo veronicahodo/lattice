@@ -10,10 +10,11 @@ use transform::registry::TransformRegistry;
 
 use crate::{
     config::UsherIrohConfig,
+    gossip::GossipService,
     server::{
         address::get_addresses,
         appstate::AppState,
-        connection::handle_connection,
+        connection::RhexHandler,
         init::{init_enclave, init_lattice, init_resource},
     },
 };
@@ -99,14 +100,21 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
     );
 
     // Handle the connection
-    while let Some(incoming) = endpoint.accept().await {
-        let config = Arc::clone(&config);
-        let mut appstate = appstate.clone();
-        tokio::spawn(async move {
-            if let Err(e) = handle_connection(&config, &mut appstate, incoming).await {
-                eprintln!("Error handling connection: {:?}", e);
-            }
-        });
-    }
+    let gossip = GossipService::spawn(endpoint.clone());
+
+    let router = iroh::protocol::Router::builder(endpoint)
+        .accept(iroh_gossip::ALPN, gossip.gossip.clone())
+        .accept(
+            PROTOCOL_ALPN,
+            RhexHandler {
+                config: Arc::clone(&config),
+                appstate: appstate.clone(),
+            },
+        )
+        .spawn();
+
+    // Keep the daemon alive until Ctrl+C, then shut down cleanly
+    tokio::signal::ctrl_c().await?;
+    router.shutdown().await?;
     Ok(())
 }

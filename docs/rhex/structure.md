@@ -17,7 +17,7 @@ Rhex {
         Json(Vec<u8>),
         Binary(Vec<u8>),
         Mixed { meta: Vec<u8>, data: Vec<u8> },
-        Cid(Vec<u8>),
+        Address(Vec<u8>),
         Ejected(String)
     },
     context: RhexContext {

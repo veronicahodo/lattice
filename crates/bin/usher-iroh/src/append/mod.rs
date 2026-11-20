@@ -1,14 +1,9 @@
 use anyhow::{Result, anyhow, bail};
 use comms::chatter::{ChatterResponse, ChatterResponseType};
-use key::enclave::Enclave;
 // use key::enclave::Enclave;
 use lattice::{
     Lattice, Rhex,
-    rhex::{
-        check::CheckStatus,
-        intent::RhexIntent,
-        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
-    },
+    rhex::{check::CheckStatus, intent::RhexIntent},
 };
 use transform::{descriptor::DescriptorAction, registry::TransformRegistry};
 
@@ -21,31 +16,16 @@ pub async fn submit_rhex(
     rhex: &Rhex,
     lattice: &mut Lattice,
     trans_reg: &mut TransformRegistry,
-    enclave: &Enclave,
 ) -> Result<ChatterResponse> {
     let time = time::get_current_time();
 
     if is_request(&rhex) {
-        println!("Received request: {}", rhex.intent.rt);
         let result = request::process_request(lattice, rhex, config)?;
-        let mut signed = Vec::new();
-        for r in result {
-            let mut rclone = r.clone();
-            let sig = enclave.sign(&r.intent.author, &rhex.get_hash(RhexSignatureType::Author))?;
-            rclone.sigs.push(RhexSignature {
-                pk: AgileKey {
-                    algo: RhexSigAlgo::Ed25519,
-                    key_bytes: rhex.intent.author.to_vec(),
-                },
-                sig: sig.to_vec(),
-                t: RhexSignatureType::Author,
-            });
-            signed.push(rclone);
-        }
+
         return Ok(ChatterResponse {
             version: 0,
             response: ChatterResponseType::Accepted(rhex.intent.get_hash()),
-            payload: signed,
+            payload: result,
         });
     }
 

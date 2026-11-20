@@ -185,7 +185,7 @@ impl Scope {
                         return Ok(CheckStatus::SignatureNotInWindow(pos));
                     }
                 }
-                _ => continue,
+                _ => {}
             }
             pos += 1;
         }

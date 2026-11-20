@@ -76,7 +76,7 @@ pub async fn process_rhex(
                     &r,
                     &mut lattice_guard,
                     &mut trans_reg_guard,
-                    &enclave_guard,
+                    //&enclave_guard,
                 )
                 .await?
             }

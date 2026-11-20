@@ -27,3 +27,5 @@ zeroize = { workspace = true }
 comms = { path = "../../lib/comms" }
 hex = { workspace = true }
 blake3 = { workspace = true }
+futures-lite = { workspace = true }
+iroh-gossip = { workspace = true }

@@ -1,0 +1,48 @@
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #0d0717;
+  color: #e2e8f0;
+}
+
+code,
+pre,
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.light-dot {
+  transition: background-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+
+.light-active-green {
+  background-color: #2ef2b8;
+  box-shadow: 0 0 14px rgba(46, 242, 184, 0.8);
+  transform: scale(1.1);
+}
+
+.light-active-yellow {
+  background-color: #f59e0b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.75);
+  transform: scale(1.1);
+}
+
+.light-idle {
+  background-color: #211538;
+  border: 1px solid #3b2763;
+}
+
+@keyframes rhexExplode {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.rhex-explode {
+  animation: rhexExplode 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
