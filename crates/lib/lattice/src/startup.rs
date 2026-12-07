@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fs};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use iroh::PublicKey;
 use scope::{
     Scope,
@@ -23,17 +23,18 @@ impl Lattice {
         verbose: bool,
     ) -> Result<()> {
         print!("Loading scopes from {}", path);
-        let scope_dir_entries = std::fs::read_dir(path)?;
+        let mut entries: Vec<_> =
+            std::fs::read_dir(path)?.collect::<std::result::Result<Vec<_>, _>>()?;
+        // Process root scope before subscopes so `scope:create` entries exist first.
+        entries.sort_by_key(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            (!name.starts_with("-root-"), name)
+        });
         verbose_println("".to_string(), verbose);
-        for entry in scope_dir_entries {
-            // Handle errs first
-            if entry.is_err() {
-                bail!(format!("DirEntry error {}", entry.err().unwrap()));
-            }
-
-            let entry = entry?;
-
-            let (dir, scope_path) = if entry.path().is_dir() || entry.path().ends_with(".rchain") {
+        for entry in entries {
+            let (dir, scope_path) = if entry.path().is_dir()
+                || entry.path().extension().is_some_and(|e| e == "rchain")
+            {
                 if entry.path().is_dir() {
                     let path = format!("{}/genesis.rhex", entry.path().display());
                     if fs::exists(&path)? {
@@ -88,22 +89,23 @@ impl Lattice {
         let len = self.scopes.len();
         if len == 0 {
             let genesis_key = PublicKey::from_bytes(&Lattice::GENESIS_KEY)?;
-            let mut new_root: Scope = Scope::new(&"".to_string(), &genesis_key)?;
+            let genesis_sigil = scope::rhex::signature::sigil_bytes_for_pk(genesis_key.as_bytes());
+            let mut new_root: Scope = Scope::new_with_sigil(&"".to_string(), genesis_sigil, &genesis_key)?;
             new_root.add_membership(
                 "world_line_zero".to_string(),
-                vec![genesis_key],
+                vec![genesis_sigil],
                 Membership {
                     issued: 0,
                     eff: 0,
                     exp: 1_000_000_000_000_000,
-                    by: genesis_key.clone(),
+                    by: genesis_sigil,
                 },
             )?;
             let usher_status = UsherStatus {
                 issued: 0,
                 eff: 0,
                 exp: 1_000_000_000_000_000,
-                by: genesis_key.clone(),
+                by: genesis_sigil,
             };
             let mut map = HashMap::new();
             map.insert(genesis_key.clone(), vec![usher_status]);

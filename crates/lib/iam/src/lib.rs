@@ -56,14 +56,14 @@ impl IAm {
     /// # remove(self, pk)
     /// Removes a key from the entries map.
     ///
-    pub fn remove(&mut self, pk: [u8; 32]) {
-        self.entries.remove(&pk);
+    pub fn remove(&mut self, pk: &PublicKey) {
+        self.entries.remove(pk);
     }
 
     /// # am_i(self, pubkey)
     /// Checks if the key is in the entries map.
     ///
-    pub fn am_i(&self, pubkey: &[u8; 32]) -> Result<bool> {
+    pub fn am_i(&self, pubkey: &PublicKey) -> Result<bool> {
         let entry = self.entries.get(pubkey);
         if entry.is_none() { Ok(false) } else { Ok(true) }
     }

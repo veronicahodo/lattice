@@ -6,37 +6,29 @@ use crate::{
 };
 use clap::Parser;
 use comms::chatter::ChatterRequest;
-use util::{verbose_print, verbose_println};
-
 pub mod append;
 pub mod author;
+pub mod bootstrap;
 pub mod cli;
 pub mod config;
 pub mod gossip;
+pub mod log;
 pub mod observe;
 pub mod process;
 pub mod quorum;
 pub mod request;
 pub mod response;
 pub mod server;
+pub mod setup;
+pub mod storage;
+pub mod swarm;
 pub mod trans;
 pub mod usher;
 
 #[tokio::main]
 async fn main() {
-    println!("*****************************************************");
-    println!("* LATTICE USHER DAEMON (w/ Iroh!)                   *");
-    println!("*****************************************************");
-    println!("Starting what is probably a terrible excuse for a server...");
-    println!("Bro, welcome to the dungeon lol... ⚔️🐉");
-    // This is the ORIGINAL GT. I re-enable sometimes just to see
-    // how long it's been lol
-    //let _ = time::set_global_genesis(1757776623099);
-
-    // This is the current genesis on what is essentially V3 of the
-    // lattice - this had to move to walking the scope
-    // because the time set it done on lattice init
-    // let _ = time::set_global_genesis(1793124803572);
+    log::set_source("usher-iroh");
+    log::info("boot", "Lattice Usher Daemon (iroh)");
 
     let cli = Cli::parse();
     match cli.command {
@@ -51,16 +43,27 @@ async fn main() {
             trans_registry,
             trans_store,
             bootstrap,
+            bootstrap_scope,
+            bootstrap_usher,
+            sync_scope,
+            join,
+            auto_approve,
+            share_medium,
+            share_bytes,
+            share_percent,
             rebuild,
             observer,
         } => {
             let enclave = cli.enclave;
             let verbose = cli.verbose;
-            verbose_print(format!("Loading config ({})...", config), verbose);
+            log::debug(verbose, "config", format!("loading {config}"));
             let config_string = config.clone();
             let config = UsherIrohConfig::from_disk(config);
             if config.is_err() {
-                println!("Failed to load config. Error: {}", config.err().unwrap());
+                log::err(
+                    "config",
+                    format!("failed to load: {}", config.err().unwrap()),
+                );
                 exit(1);
             }
             let mut config = config.unwrap();
@@ -76,19 +79,30 @@ async fn main() {
                 trans_registry,
                 trans_store,
                 bootstrap,
+                bootstrap_scope,
+                bootstrap_usher,
+                sync_scope,
+                join,
+                auto_approve,
+                share_medium,
+                share_bytes,
+                share_percent,
                 rebuild,
                 observer,
                 verbose,
             );
             if merge_status.is_err() {
-                println!("Failed to merge config data with cli");
+                log::err("config", "failed to merge CLI overrides");
                 exit(2);
             }
 
-            verbose_println("Beginning LISTEN...".to_string(), verbose);
+            log::debug(verbose, "boot", "starting listener");
             let run_status = server::run(Arc::new(config)).await;
             if run_status.is_err() {
-                println!("Server failed with error: {}", run_status.err().unwrap());
+                log::err(
+                    "server",
+                    format!("exited with error: {}", run_status.err().unwrap()),
+                );
                 exit(3);
             }
         }
@@ -96,6 +110,24 @@ async fn main() {
             let chatter: Vec<ChatterRequest> =
                 cbor2::from_slice(&std::fs::read(&PathBuf::from(chatter)).unwrap()).unwrap();
             let _ = comms::submit::submit(chatter).await;
+        }
+        Commands::Init { dir, name, key_file } => {
+            if let Err(e) = setup::run_init(dir, name, key_file) {
+                log::err("init", format!("{e}"));
+                exit(1);
+            }
+        }
+        Commands::Invite { config, scope, alias, ttl, role, linked } => {
+            if let Err(e) = setup::run_invite(config, scope, alias, ttl, role, linked).await {
+                log::err("invite", format!("{e}"));
+                exit(1);
+            }
+        }
+        Commands::Join { uri, usher, key, key_file, dir, medium, percent } => {
+            if let Err(e) = setup::run_join(uri, usher, key, key_file, dir, medium, percent).await {
+                log::err("join", format!("{e}"));
+                exit(1);
+            }
         }
     }
 }

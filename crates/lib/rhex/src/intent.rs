@@ -1,4 +1,4 @@
-use iroh::{EndpointId, PublicKey};
+use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 /*
     Structure: RhexIntent
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
     nonce: rando generated
     author: Public key of the author
     usher: Public key of the usher
-    schema: lattice referrenced (rhex://) or internet
+    schema: lattice referrenced (lattice://) or internet
         referrenced (https://)
     rt: Record type, eg, "policy:set", "key:grant"
     data: Enum of the possible payload types. See data.rs for more
@@ -24,7 +24,7 @@ pub struct RhexIntent {
     pub prev: Option<[u8; 32]>,
     pub scope: String,
     pub nonce: [u8; 16],
-    pub author: PublicKey,
+    pub author: [u8; 10],
     pub usher: EndpointId,
     pub schema: Option<String>,
     pub rt: String,
@@ -37,7 +37,7 @@ impl RhexIntent {
             prev: None,
             scope: "".to_string(),
             nonce: Self::gen_nonce(),
-            author: PublicKey::from_bytes(&[0; 32]).unwrap(),
+            author: [0u8; 10],
             usher: EndpointId::from_bytes(&[0; 32]).unwrap(),
             schema: None,
             rt: "".to_string(),

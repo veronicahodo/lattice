@@ -4,7 +4,7 @@ use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
-use crate::{Rhex, signature::RhexSigAlgo::Ed25519};
+use crate::{Rhex, signature::RhexSigAlgo};
 
 impl Rhex {
     /// # check_curr_hash
@@ -12,13 +12,19 @@ impl Rhex {
     /// final hash of the object
     ///
     pub fn check_curr_hash(&self) -> Result<CheckStatus> {
+        let Some(presented) = self.curr else {
+            return Ok(CheckStatus::CurrentHashNotSet);
+        };
+        if self.context.is_none() {
+            return Ok(CheckStatus::CurrentHashNotSet);
+        }
         let calc_curr = self.calc_curr();
-        if self.curr.is_none() || (calc_curr != self.curr.unwrap()) {
+        if calc_curr != presented {
             return Ok(CheckStatus::CurrentHashMismatch {
-                presented: self.curr.unwrap(),
+                presented,
                 calculated: calc_curr,
             });
-        };
+        }
         Ok(CheckStatus::Success)
     }
 
@@ -46,13 +52,41 @@ impl Rhex {
     /// Checks a singular signature by position in rhex.sigs
     ///
     pub fn check_sig(&self, pos: usize) -> Result<CheckStatus> {
+        if pos >= self.sigs.len() || self.sigs.len() > 64 {
+            return Ok(CheckStatus::SignatureInvalid(pos.min(255) as u8));
+        }
         let sig_status = match self.sigs[pos].pk.algo {
-            Ed25519 => self.validate_sig(pos)?,
+            RhexSigAlgo::Ed25519 | RhexSigAlgo::Falcon512 => self.validate_sig(pos)?,
         };
-        if sig_status == false {
-            return Ok(CheckStatus::SignatureInvalid(pos.try_into().unwrap()));
+        if !sig_status {
+            return Ok(CheckStatus::SignatureInvalid(pos.min(255) as u8));
         }
         Ok(CheckStatus::Success)
+    }
+
+    pub fn check_data_hash(&self) -> Result<CheckStatus> {
+        if self.data.is_empty() {
+            return match self.intent.data_hash {
+                None => Ok(CheckStatus::Success),
+                Some(_) => Ok(CheckStatus::DataIncorrectType {
+                    submitted: "empty data".to_string(),
+                    expected: "matching intent.data_hash".to_string(),
+                }),
+            };
+        }
+        match crate::data::RhexData::from_slice(&self.data) {
+            Ok(rd) => {
+                if Some(rd.get_data_hash()) == self.intent.data_hash {
+                    Ok(CheckStatus::Success)
+                } else {
+                    Ok(CheckStatus::DataIncorrectType {
+                        submitted: "data_hash mismatch".to_string(),
+                        expected: "matching intent.data_hash".to_string(),
+                    })
+                }
+            }
+            Err(status) => Ok(status),
+        }
     }
 
     /// # check_total_size
@@ -88,6 +122,7 @@ pub enum CheckStatus {
         expected: String,
     },
     NotUsherForThisScope,
+    ScopeRevoked,
     NonceReused,
     AccessDenied,
     InvalidUsher,
@@ -126,6 +161,10 @@ pub enum CheckStatus {
         o: usize,
     },
     SignatureNotInWindow(u8),
+    DelayNotMet {
+        earliest: u64,
+        presented: u64,
+    },
 
     // **** FINAL RELATED ****
     CurrentHashMismatch {
@@ -150,6 +189,11 @@ impl fmt::Display for CheckStatus {
                 URL_SAFE_NO_PAD.encode(calculated),
             ),
             CheckStatus::CurrentHashNotSet => write!(f, "Current Hash not set"),
+            CheckStatus::DelayNotMet { earliest, presented } => write!(
+                f,
+                "Submission delay not met. Earliest {}, presented {}",
+                earliest, presented
+            ),
             CheckStatus::DataBloated(size) => write!(f, "Data field bloated, size is {}", size),
             CheckStatus::DataFailedCborDecode => write!(f, "Data failed CBOR to RhexData"),
             CheckStatus::DataIncorrectType {
@@ -180,6 +224,7 @@ impl fmt::Display for CheckStatus {
                 presented, expected,
             ),
             CheckStatus::NotUsherForThisScope => write!(f, "Not the usher for this scope"),
+            CheckStatus::ScopeRevoked => write!(f, "Scope has been revoked"),
             CheckStatus::ObserverCountUnder { provided, o } => write!(
                 f,
                 "Observer count under `o`. Provided {}, and o is {}",
@@ -251,5 +296,69 @@ impl<I: IntoIterator<Item = CheckStatus>> ProcessChecks for I {
         } else {
             Err(errors)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        data::RhexData,
+        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+    };
+
+    #[test]
+    fn rejects_mismatched_data_hash() {
+        let mut r = Rhex::new();
+        let d1 = RhexData::Json(b"{}".to_vec());
+        let d2 = RhexData::Json(b"{\"evil\":true}".to_vec());
+        r.intent.data_hash = Some(d1.get_data_hash());
+        r.data = d2.to_vec().unwrap();
+        assert_ne!(r.check_data_hash().unwrap(), CheckStatus::Success);
+    }
+
+    #[test]
+    fn rejects_oversized_data_and_malformed_agile_key() {
+        let mut r = Rhex::new();
+        r.data = vec![0u8; Rhex::MAX_DATA + 1];
+        assert!(matches!(r.check_data_size().unwrap(), CheckStatus::DataBloated(_)));
+
+        let bad_sig = RhexSignature {
+            pk: AgileKey {
+                algo: RhexSigAlgo::Ed25519,
+                key_bytes: vec![1, 2, 3], // not 32 bytes
+            },
+            sig: vec![0u8; 64],
+            t: RhexSignatureType::Author,
+        };
+        assert_eq!(bad_sig.validate(&[0u8; 32]).unwrap(), false);
+    }
+
+    #[test]
+    fn falcon512_sigil_and_inline_roundtrip() {
+        use pqcrypto_falcon::falcon512;
+        use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _};
+
+        let (pk, sk) = falcon512::keypair();
+        let msg = [42u8; 32];
+        let sig = falcon512::detached_sign(&msg, &sk);
+
+        let inline = RhexSignature::from_agile_inline(
+            true,
+            pk.as_bytes().to_vec(),
+            sig.as_bytes().to_vec(),
+            RhexSignatureType::Author,
+        );
+        assert!(inline.validate(&msg).unwrap());
+
+        let sigil = RhexSignature::from_agile_sigil(
+            true,
+            pk.as_bytes(),
+            sig.as_bytes().to_vec(),
+            RhexSignatureType::Author,
+        );
+        assert_eq!(sigil.pk.key_bytes.len(), 10);
+        assert!(!sigil.validate(&msg).unwrap());
+        assert!(sigil.validate_with_pq_bytes(&msg, pk.as_bytes()).unwrap());
     }
 }

@@ -9,12 +9,15 @@ pub use usher;
 
 pub mod bootstrap;
 pub mod handlers;
+pub mod lineage;
 pub mod startup;
 
 pub struct Lattice {
     pub scopes: HashMap<String, scope::Scope>,
     pub ushers: usher::UsherMap,
     pub gt: u64,
+    pub lineage_cache: std::sync::RwLock<HashMap<String, lineage::LineageReport>>,
+    pub lineage_proofs: HashMap<String, lineage::PinnedScopeAnchor>,
 }
 
 impl Lattice {
@@ -31,6 +34,8 @@ impl Lattice {
             scopes: HashMap::new(),
             ushers: HashMap::new(),
             gt: 0,
+            lineage_cache: std::sync::RwLock::new(HashMap::new()),
+            lineage_proofs: HashMap::new(),
         }
     }
 
@@ -46,6 +51,10 @@ impl Lattice {
         self.scopes = HashMap::new();
         self.ushers = HashMap::new();
         self.gt = 0;
+        if let Ok(mut c) = self.lineage_cache.write() {
+            c.clear();
+        }
+        self.lineage_proofs.clear();
     }
 
     pub fn process_lattice_changes(
@@ -64,14 +73,19 @@ impl Lattice {
 
             "scope:create" => {
                 handlers::scope::walk::walk_scope_create(
-                    &RhexData::from_slice(&rhex.data).unwrap(),
+                    &RhexData::from_slice(&rhex.data).map_err(|st| anyhow::anyhow!("Invalid scope:create RhexData: {st}"))?,
                     self,
                 )?;
             }
             "scope:update" => {
+                let scope_dir = if rhex.intent.scope.is_empty() {
+                    "-root-"
+                } else {
+                    rhex.intent.scope.as_str()
+                };
                 handlers::scope::walk::walk_scope_update(
                     rhex,
-                    &format!("{}{}/", scopes_path, rhex.intent.scope),
+                    &format!("{}{}/", scopes_path, scope_dir),
                     self,
                 )?;
             }

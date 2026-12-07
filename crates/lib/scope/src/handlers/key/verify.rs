@@ -1,5 +1,4 @@
 use anyhow::{Result, bail};
-use iroh::PublicKey;
 use rhex::{
     Rhex,
     data::RhexData,
@@ -17,7 +16,7 @@ pub fn verify_key_grant(rhex: &Rhex, scope: &Scope) -> Result<RtKeyGrant> {
     let key_grant = match data {
         RhexData::Binary(bin) => RtKeyGrant::from_slice(&bin)?,
         RhexData::Mixed { meta, binary } => {
-            let keys: Vec<PublicKey> = cbor2::from_slice(&binary)?;
+            let keys: Vec<[u8; 10]> = cbor2::from_slice(&binary)?;
             let json: Value = serde_json::from_slice(&meta)?;
             let groups = match json.get("groups") {
                 None => bail!("Groups not set in `key:grant` ::Mixed"),
@@ -37,6 +36,7 @@ pub fn verify_key_grant(rhex: &Rhex, scope: &Scope) -> Result<RtKeyGrant> {
             RtKeyGrant {
                 groups: groups_string,
                 keys,
+                pq_keys: vec![],
                 eff: rhex.context.clone().unwrap().at,
                 exp,
             }

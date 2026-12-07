@@ -7,7 +7,7 @@ use lattice::Lattice;
 use transform::registry::TransformRegistry;
 
 use crate::config::UsherIrohConfig;
-use crate::server;
+use crate::{log, server};
 
 /// # init_resource<T, FInit, FLoad>(...)
 ///
@@ -24,21 +24,12 @@ where
     FInit: FnOnce() -> Result<()>,
     FLoad: FnOnce() -> Result<T>,
 {
-    if verbose {
-        print!("Loading {}...", label);
-    }
-
     if !Path::new(path).exists() {
-        if verbose {
-            print!(" rebuilding...");
-        }
+        log::debug(verbose, "init", format!("{label} missing, initializing"));
         rebuild_fn()?;
     }
-
     let resource = load_fn()?;
-    if verbose {
-        println!(" done!");
-    }
+    log::debug(verbose, "init", format!("loaded {label}"));
 
     Ok(resource)
 }
@@ -51,17 +42,14 @@ where
 ///
 pub fn init_lattice(config: &UsherIrohConfig, _registry: &TransformRegistry) -> Result<Lattice> {
     let lattice = if config.rebuild {
-        println!("Starting rebuild from bootstrap at {}...", config.bootstrap);
+        log::info("init", format!("rebuilding from {}", config.bootstrap));
         server::rebuild::rebuild(config).unwrap()
     } else {
         let mut building_lattice = Lattice::new();
         building_lattice.build_from_disk(&config.scopes, /* registry, */ config.verbose)?;
         building_lattice
     };
-    println!(
-        "\n🧬 Lattice is live! {} scopes loaded",
-        lattice.scopes.len()
-    );
+    log::ok("lattice", format!("{} scope(s) loaded", lattice.scopes.len()));
     Ok(lattice)
 }
 
@@ -71,23 +59,10 @@ pub fn init_lattice(config: &UsherIrohConfig, _registry: &TransformRegistry) -> 
 /// sure we can in fact sign as those keys.
 ///
 pub fn init_enclave(config: &UsherIrohConfig, iam: &IAm) -> Result<Enclave> {
-    if config.verbose {
-        print!("Enclave loading...");
-    }
-
     let mut enclave = Enclave::new(Some(&config.enclave.clone()));
     enclave.populate()?;
-
-    if config.verbose {
-        println!(" done! Loaded {} keys", enclave.keys.len());
-        print!("Checking I Am against Enclave...");
-    }
-
     enclave.check_map(iam.get_local()?)?;
-
-    if config.verbose {
-        println!(" done!");
-    }
+    log::debug(config.verbose, "enclave", format!("{} key(s) verified", enclave.keys.len()));
 
     Ok(enclave)
 }

@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub async fn process_rhex(
+    remote_pk: iroh::PublicKey,
     chatter: &Vec<ChatterRequest>,
     config: &UsherIrohConfig,
     appstate: &mut AppState,
@@ -22,7 +23,7 @@ pub async fn process_rhex(
     let mut trans_reg_guard = appstate.trans_registry.write().await;
     let iam_guard = appstate.iam.write().await;
     let enclave_guard = appstate.enclave.write().await;
-    let _usher_map_guard = appstate.usher_map.write().await;
+    let mut usher_map_guard = appstate.usher_map.write().await;
 
     for c in chatter {
         let response = match &c.request {
@@ -44,7 +45,9 @@ pub async fn process_rhex(
                 &iam_guard,
                 &trans_reg_guard,
                 &lattice_guard,
-            )?,
+                &appstate.delay_tracker,
+                config,
+            ).await?,
             // *****************************************************
             // **** Quorum Sign                                 ****
             // *****************************************************
@@ -72,11 +75,18 @@ pub async fn process_rhex(
             // *****************************************************
             ChatterRequestType::Submit(r) => {
                 append::submit_rhex(
+                    remote_pk,
                     config,
                     &r,
                     &mut lattice_guard,
                     &mut trans_reg_guard,
-                    //&enclave_guard,
+                    &enclave_guard,
+                    &appstate.gossip,
+                    &appstate.storage,
+                    &mut usher_map_guard,
+                    &appstate.swarm,
+                    &appstate.delay_tracker,
+                    &appstate.blob_store,
                 )
                 .await?
             }

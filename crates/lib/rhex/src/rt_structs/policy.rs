@@ -54,7 +54,8 @@ impl RtPolicySet {
         let mut has = false;
         let mut contains = false;
         for rule in &self.rules {
-            if rule.rt.contains(rt) || rule.rt.contains(prefix) {
+            let prefix_wc = format!("{prefix}:*");
+            if rule.rt.contains(rt) || rule.rt.contains(prefix) || rule.rt.contains(&prefix_wc) {
                 has = true;
                 if (group.is_some() && rule.append.contains(&group.clone().unwrap()))
                     || group.is_none()
@@ -80,7 +81,7 @@ impl RtPolicySet {
                 quorum: vec!["world_line_zero".to_string()],
                 delay: 1_000_000_000_000,
                 rt: vec!["lattice:genesis".to_string()],
-                window: 1_000,
+                window: 25_000,
             }],
             eff: 0,
             exp: 1_000_000_000_000,
@@ -102,7 +103,7 @@ impl RtPolicySet {
                 quorum: vec!["creator".to_string()],
                 delay: 1_000_000_000_000,
                 rt: vec!["scope:genesis".to_string()],
-                window: 1_000,
+                window: 25_000,
             }],
             eff: 0,
             exp: 1_000_000_000_000,
@@ -146,7 +147,7 @@ impl RtPolicySet {
                 quorum: vec![group.clone()],
                 delay: 1_000_000_000,
                 rt: vec!["policy:*".to_string()],
-                window: 1_000,
+                window: 25_000,
             };
 
             self.rules.push(policy_set_rule);
@@ -159,14 +160,59 @@ impl RtPolicySet {
                 quorum: vec![group.clone()],
                 delay: 1_000_000_000,
                 rt: vec!["key:*".to_string()],
-                window: 1_000,
+                window: 25_000,
             };
             self.rules.push(key_rule);
         }
         !self.is_dangerous()
     }
 
+    pub const DEFAULT_REQUEST_DELAY: u64 = 10_000;
+    pub const BUILT_IN_QUERY_RTS: [&'static str; 7] = [
+        "query:rhex",
+        "query:data",
+        "query:policy",
+        "query:head",
+        "query:lineage",
+        "query:blob_token",
+        "query:blob",
+    ];
+
+    pub fn is_predetermined_query(rt: &str) -> bool {
+        Self::BUILT_IN_QUERY_RTS.contains(&rt)
+    }
+
+    /// Resolves the governing rule for a predetermined `query:*` type:
+    /// exact `query:<name>` rule takes precedence over `query:*` wildcard;
+    /// `None` means use the built-in default.
+    fn find_query_rule(&self, rt: &str) -> Option<&Rule> {
+        self.rules
+            .iter()
+            .find(|rule| rule.rt.iter().any(|r| r == rt))
+            .or_else(|| {
+                self.rules
+                    .iter()
+                    .find(|rule| rule.rt.iter().any(|r| r == "query:*"))
+            })
+    }
+
+    fn rule_allows_groups(rule: &Rule, groups: &Vec<String>) -> bool {
+        rule.append.iter().any(|g| g == "*" || groups.contains(g))
+    }
+
     pub fn get_k(&self, rt: &String, groups: &Vec<String>) -> Result<u16> {
+        if rt.starts_with("query:") {
+            if !Self::is_predetermined_query(rt) {
+                bail!("Unknown query type: {rt}");
+            }
+            if let Some(rule) = self.find_query_rule(rt) {
+                if Self::rule_allows_groups(rule, groups) {
+                    return Ok(rule.k);
+                }
+                bail!("Not a valid rule axis (get_k)");
+            }
+            return Ok(0);
+        }
         for rule in &self.rules {
             if rule.valid(rt, groups)? {
                 return Ok(rule.k);
@@ -180,6 +226,18 @@ impl RtPolicySet {
     /// Gets the `o` value from the rules
     ///
     pub fn get_o(&self, rt: &String, groups: &Vec<String>) -> Result<u16> {
+        if rt.starts_with("query:") {
+            if !Self::is_predetermined_query(rt) {
+                bail!("Unknown query type: {rt}");
+            }
+            if let Some(rule) = self.find_query_rule(rt) {
+                if Self::rule_allows_groups(rule, groups) {
+                    return Ok(rule.o);
+                }
+                bail!("Not a valid rule axis (get_o)");
+            }
+            return Ok(0);
+        }
         for rule in &self.rules {
             if rule.valid(rt, groups)? {
                 return Ok(rule.o);
@@ -189,7 +247,18 @@ impl RtPolicySet {
     }
 
     pub fn get_window(&self, rt: &String, groups: &Vec<String>) -> anyhow::Result<u64> {
-        println!("GetWindow Policy {:?}", self);
+        if rt.starts_with("query:") {
+            if !Self::is_predetermined_query(rt) {
+                bail!("Unknown query type: {rt}");
+            }
+            if let Some(rule) = self.find_query_rule(rt) {
+                if Self::rule_allows_groups(rule, groups) {
+                    return Ok(rule.window);
+                }
+                bail!("Not a valid rule axis (get_window)");
+            }
+            return Ok(25_000);
+        }
         for rule in &self.rules {
             if rule.valid(rt, groups)? {
                 return Ok(rule.window);
@@ -197,6 +266,30 @@ impl RtPolicySet {
         }
         Err(anyhow::anyhow!(format!(
             "Not a valid rule axis (get_window). rt: {}, groups: {:?}",
+            rt, groups
+        )))
+    }
+
+    pub fn get_delay(&self, rt: &String, groups: &Vec<String>) -> anyhow::Result<u64> {
+        if rt.starts_with("query:") {
+            if !Self::is_predetermined_query(rt) {
+                bail!("Unknown query type: {rt}");
+            }
+            if let Some(rule) = self.find_query_rule(rt) {
+                if Self::rule_allows_groups(rule, groups) {
+                    return Ok(rule.delay);
+                }
+                bail!("Not a valid rule axis (get_delay)");
+            }
+            return Ok(Self::DEFAULT_REQUEST_DELAY);
+        }
+        for rule in &self.rules {
+            if rule.valid(rt, groups)? {
+                return Ok(rule.delay);
+            }
+        }
+        Err(anyhow::anyhow!(format!(
+            "Not a valid rule axis (get_delay). rt: {}, groups: {:?}",
             rt, groups
         )))
     }
@@ -220,21 +313,30 @@ impl RtPolicySet {
     /// like request:*.
     ///
     pub fn can_submit(&self, rt: &str, groups: &Vec<String>) -> bool {
+        if rt.starts_with("query:") {
+            if !Self::is_predetermined_query(rt) {
+                return false;
+            }
+            return match self.find_query_rule(rt) {
+                Some(rule) => Self::rule_allows_groups(rule, groups),
+                None => true,
+            };
+        }
         for rule in &self.rules {
             for each_rt in rule.rt.clone() {
                 if each_rt.ends_with(&":*".to_string()) {
                     let rt_super = each_rt[..each_rt.len() - 1].to_string();
                     if rt.starts_with(&rt_super) {
                         for g in rule.append.clone() {
-                            if groups.contains(&g) {
+                            if g == "*" || groups.contains(&g) {
                                 return true;
                             }
                         }
                     }
                 }
-                if each_rt.contains(&rt.to_string()) {
+                if each_rt == rt {
                     for g in rule.append.clone() {
-                        if groups.contains(&g) {
+                        if g == "*" || groups.contains(&g) {
                             return true;
                         }
                     }
@@ -259,24 +361,19 @@ pub struct Rule {
 impl Rule {
     pub fn valid(&self, rt: &String, groups: &Vec<String>) -> Result<bool> {
         let mut valid = false;
+        let wildcard_append = self.append.iter().any(|g| g == "*");
         for r in self.rt.clone() {
             if r.ends_with(":*") {
                 let parent: Vec<&str> = r.split(":").collect();
                 let rt_parent: Vec<&str> = rt.split(":").collect();
                 if parent[0] == rt_parent[0] {
-                    for g in groups {
-                        if self.append.contains(g) {
-                            valid = true;
-                        }
+                    if wildcard_append || groups.iter().any(|g| self.append.contains(g)) {
+                        valid = true;
                     }
                 }
-            } else {
-                if &r == rt {
-                    for g in groups {
-                        if self.append.contains(g) {
-                            valid = true;
-                        }
-                    }
+            } else if &r == rt {
+                if wildcard_append || groups.iter().any(|g| self.append.contains(g)) {
+                    valid = true;
                 }
             }
         }

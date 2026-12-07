@@ -1,14 +1,13 @@
 use std::{fmt, sync::Arc};
+use tokio::sync::Semaphore;
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{
     endpoint::Connection,
     protocol::{AcceptError, ProtocolHandler},
 };
-use key::Key;
-
 use crate::{
     config::UsherIrohConfig,
+    log,
     server::{appstate::AppState, process::process_stream},
 };
 
@@ -28,16 +27,17 @@ impl fmt::Debug for RhexHandler {
 impl ProtocolHandler for RhexHandler {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let node_id = connection.remote_id();
-        let base64 = URL_SAFE_NO_PAD.encode(node_id.as_bytes());
-        println!(
-            "Accepted connection from: 💠{} ({})",
-            Key::sigil_id(node_id.as_bytes()),
-            base64
-        );
+        log::debug(self.config.verbose, "net", format!("conn {}", log::short_key(&node_id)));
 
+        let stream_sem = Arc::new(Semaphore::new(64));
         let mut appstate = self.appstate.clone();
         while let Ok((mut send_stream, mut recv_stream)) = connection.accept_bi().await {
+            let Ok(_permit) = stream_sem.clone().try_acquire_owned() else {
+                log::warn("rpc", format!("stream limit hit for {}", log::short_key(&node_id)));
+                continue;
+            };
             if let Err(e) = process_stream(
+                node_id,
                 &mut send_stream,
                 &mut recv_stream,
                 &mut appstate,
@@ -45,7 +45,7 @@ impl ProtocolHandler for RhexHandler {
             )
             .await
             {
-                eprintln!("Stream error: {:?}", e);
+                log::warn("rpc", format!("stream error: {e}"));
             }
         }
         Ok(())

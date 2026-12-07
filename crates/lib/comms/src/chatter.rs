@@ -93,6 +93,7 @@ impl ChatterResponse {
                     URL_SAFE_NO_PAD.encode(&sig.sig)
                 )
             }
+            ChatterResponseType::UnknownQuery(rt) => format!("Unknown query type: {rt}"),
             ChatterResponseType::Rejected(status) => {
                 let mut reasons = Vec::new();
                 for s in status {
@@ -146,5 +147,6 @@ pub enum ChatterResponseType {
         final_hash: [u8; 32],
     },
     Accepted([u8; 32]),
+    UnknownQuery(String),
     Rejected(Vec<CheckStatus>),
 }

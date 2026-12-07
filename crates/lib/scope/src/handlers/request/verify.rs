@@ -2,16 +2,25 @@ use anyhow::{Result, bail};
 use rhex::{Rhex, data::RhexData, rt_structs::request::RtRequestRhex};
 
 pub fn verify_request_rhex(rhex: &Rhex) -> Result<RtRequestRhex> {
+    if rhex.data.is_empty() {
+        return Ok(RtRequestRhex {
+            identifiers: vec![],
+            include_data: None,
+            max_inline_bytes: None,
+        });
+    }
     let request_rhex = match RhexData::from_slice(&rhex.data) {
-        Err(_) => bail!("verify `request:rhex` could not CBOR decode data"),
+        Err(_) => bail!("verify `query:rhex` could not CBOR decode data"),
         Ok(data) => match data {
             RhexData::Binary(bin) => RtRequestRhex::from_slice(&bin)?,
             RhexData::Json(json) => serde_json::from_slice::<RtRequestRhex>(&json)?,
             RhexData::None => RtRequestRhex {
                 identifiers: vec![],
+                include_data: None,
+                max_inline_bytes: None,
             },
 
-            _ => bail!("verify `request:rhex` wrong data type (either ::Json, ::Binary, ::None)"),
+            _ => bail!("verify `query:rhex` wrong data type (either ::Json, ::Binary, ::None)"),
         },
     };
 
@@ -23,11 +32,11 @@ pub fn verify_request_head(rhex: &Rhex) -> Result<()> {
         return Ok(());
     }
     match RhexData::from_slice(&rhex.data) {
-        Err(_) => bail!("verify `request:head` failed to deCBOR ::None? Really?"),
+        Err(_) => bail!("verify `query:head` failed to deCBOR ::None? Really?"),
         Ok(data) => match data {
             RhexData::None => return Ok(()),
             _ => bail!(
-                "verify `request:head` had something other than ::None because crack is a thing I guess."
+                "verify `query:head` had something other than ::None because crack is a thing I guess."
             ),
         },
     }
@@ -38,11 +47,11 @@ pub fn verify_request_policy(rhex: &Rhex) -> Result<()> {
         return Ok(());
     }
     match RhexData::from_slice(&rhex.data) {
-        Err(_) => bail!("verify `request:policy` failed to deCBOR ::None? Really?"),
+        Err(_) => bail!("verify `query:policy` failed to deCBOR ::None? Really?"),
         Ok(data) => match data {
             RhexData::None => return Ok(()),
             _ => bail!(
-                "verify `request:policy` had something other than ::None because crack is a thing I guess."
+                "verify `query:policy` had something other than ::None because crack is a thing I guess."
             ),
         },
     }

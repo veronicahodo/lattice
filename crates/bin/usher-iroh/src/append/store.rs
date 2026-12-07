@@ -29,7 +29,7 @@ pub async fn append_disk(rhex: &Rhex, scope_path: &String) -> Result<()> {
 
     let fullname = format!("{}/{}", scope_dir, filename);
     if !fs::exists(&scope_dir)? {
-        fs::create_dir(scope_dir)?;
+        fs::create_dir_all(scope_dir)?;
     }
     rhex.single_disk_put(&fullname)?;
     Ok(())

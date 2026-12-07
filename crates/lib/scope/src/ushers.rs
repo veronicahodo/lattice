@@ -43,6 +43,22 @@ impl Scope {
     /// This is similar to `Scope::ushers_at` except this doesn't
     /// return the UsherAssignment with the list of public keys
     ///
+    /// Returns true when `pk` is assigned `UsherRole::Mirror` at `time` and NOT `UsherRole::Actor`.
+    pub fn is_mirror_only(&self, pk: &PublicKey, time: u64) -> bool {
+        let Ok(ushers) = self.ushers_at(time) else {
+            return false;
+        };
+        let is_actor = ushers
+            .get(&UsherRole::Actor)
+            .map(|m| m.contains_key(pk))
+            .unwrap_or(false);
+        let is_mirror = ushers
+            .get(&UsherRole::Mirror)
+            .map(|m| m.contains_key(pk))
+            .unwrap_or(false);
+        is_mirror && !is_actor
+    }
+
     pub fn usher_index_at(&self, time: u64) -> Result<HashMap<UsherRole, Vec<EndpointId>>> {
         let mut output: HashMap<UsherRole, Vec<PublicKey>> = HashMap::new();
         let ushers = self.ushers_at(time)?;
@@ -67,22 +83,27 @@ impl Scope {
             RhexData::Mixed { meta, binary } => {
                 let meta = serde_json::from_slice::<Value>(&meta)?;
                 let out_keys: Vec<EndpointId> = cbor2::from_slice(&binary)?;
-                let roles = meta.get("roles").unwrap().clone();
-                let roles = roles.as_array().unwrap();
-                let eff = meta.get("eff").unwrap().clone();
-                let exp = meta.get("exp").unwrap().clone();
-                (
-                    roles.clone(),
-                    eff.as_u64().unwrap(),
-                    exp.as_u64().unwrap(),
-                    out_keys,
-                )
+                let roles = meta
+                    .get("roles")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| anyhow::anyhow!("Missing or invalid roles array"))?
+                    .clone();
+                let eff = meta
+                    .get("eff")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| anyhow::anyhow!("Missing or invalid eff"))?;
+                let exp = meta
+                    .get("exp")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| anyhow::anyhow!("Missing or invalid exp"))?;
+                (roles, eff, exp, out_keys)
             }
             _ => anyhow::bail!("Wrong data type"),
         };
         let mut roles_array = Vec::new();
         for r in roles {
-            match r.as_str().unwrap() {
+            let role_str = r.as_str().ok_or_else(|| anyhow::anyhow!("Role must be a string"))?;
+            match role_str {
                 "actor" => roles_array.push(UsherRole::Actor),
                 "cache" => roles_array.push(UsherRole::Cache),
                 "mirror" => roles_array.push(UsherRole::Mirror),
@@ -95,7 +116,7 @@ impl Scope {
         for role in roles_array {
             let branch = self.ushers.entry(role).or_insert_with(HashMap::new);
             let status = UsherStatus {
-                issued: rhex.context.clone().unwrap().at,
+                issued: rhex.context.as_ref().ok_or_else(|| anyhow::anyhow!("Missing context"))?.at,
                 eff,
                 exp,
                 by: rhex.intent.author.clone(),
@@ -142,11 +163,11 @@ impl Scope {
             };
 
             let list = self.ushers.get_mut(&lookup);
-            let rhex_time = rhex.context.clone().unwrap().at;
+            let rhex_time = rhex.context.as_ref().ok_or_else(|| anyhow::anyhow!("Missing context"))?.at;
             let status = UsherStatus {
                 issued: rhex_time,
                 eff: rhex_time,
-                exp: 1_000_000_000_000_000,
+                exp: rhex_time,
                 by: rhex.intent.author.clone(),
             };
 

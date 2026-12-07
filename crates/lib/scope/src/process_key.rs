@@ -1,5 +1,4 @@
 use anyhow::{Ok, Result};
-use iroh::PublicKey;
 use rhex::{Rhex, data::RhexData};
 use serde_json::Value;
 
@@ -11,7 +10,7 @@ impl Scope {
         let (meta, keys) = match data {
             RhexData::Mixed { meta, binary } => {
                 let meta_breakout: Value = serde_json::from_slice(&meta)?;
-                let keys: Vec<PublicKey> = cbor2::from_slice(&binary)?;
+                let keys: Vec<[u8; 10]> = cbor2::from_slice(&binary)?;
                 println!("Keys extracted: {:?}", keys);
                 (meta_breakout, keys)
             }

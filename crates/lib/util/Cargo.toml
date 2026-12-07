@@ -6,3 +6,6 @@ edition = "2024"
 [dependencies]
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+hex = { workspace = true }
+iroh = { workspace = true }
+key = { path = "../key" }

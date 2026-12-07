@@ -1,44 +1,129 @@
 use std::fs;
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use iroh::SecretKey;
-use key::KeyInstanced;
+use anyhow::{Result, bail};
+
+const CROCKFORD_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 pub fn vanity(
     sigil_prefix: String,
     name: Option<String>,
     time: Option<u64>,
     expires: Option<u64>,
-    output: String,
+    enclave_dir: String,
 ) -> Result<()> {
-    let mut checkpoint: u64 = 0;
-    let mut done = false;
-    let instanced = if time.is_some() {
-        KeyInstanced::Generated(time.unwrap())
-    } else {
-        KeyInstanced::Unknown
-    };
-    let sigil_prefix = sigil_prefix.to_uppercase();
-    while !done {
-        let key_bytes: [u8; 32] = rand::random();
-        let key = key::Key::new(
-            &SecretKey::from_bytes(&key_bytes),
-            &name.clone(),
-            &instanced.clone(),
-            &expires,
-        );
-        let sigil_id = key.to_sigid_id();
-        if sigil_id.starts_with(&sigil_prefix) {
-            println!("Sigil ID: {}", sigil_id);
-            println!("Writing key to {}", output);
-            let _ = fs::write(output.clone(), &key.to_vec()?);
-            done = true;
-        } else {
-            checkpoint += 1;
-            if checkpoint % 10_000 == 0 {
-                println!("Checkpoint {}: {}", checkpoint, sigil_id);
-            }
+    let clean_prefix: String = sigil_prefix
+        .trim()
+        .trim_start_matches('💠')
+        .replace('-', "")
+        .to_ascii_uppercase();
+
+    if clean_prefix.is_empty() {
+        bail!("Vanity prefix cannot be empty");
+    }
+    if clean_prefix.len() > 16 {
+        bail!("SigilID is only 16 Crockford base32 characters long");
+    }
+    for ch in clean_prefix.chars() {
+        if !CROCKFORD_ALPHABET.contains(ch) {
+            bail!(
+                "Invalid Crockford base32 character '{}' in prefix '{}' (I, L, O, U are excluded; use 1 for I/L and 0 for O)",
+                ch,
+                sigil_prefix
+            );
         }
     }
+
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+
+    println!(
+        "Searching for Falcon-512 SigilID starting with '{}' across {} threads...",
+        clean_prefix, threads
+    );
+    let _ = io::stdout().flush();
+
+    let found = AtomicBool::new(false);
+    let attempts = AtomicU64::new(0);
+    let started = Instant::now();
+    let (tx, rx) = mpsc::channel::<(Vec<u8>, Vec<u8>)>();
+
+    let winner = std::thread::scope(|s| {
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let prefix = &clean_prefix;
+            let found_ref = &found;
+            let attempts_ref = &attempts;
+            s.spawn(move || {
+                let mut local_count: u64 = 0;
+                while !found_ref.load(Ordering::Relaxed) {
+                    let (pq_pk, pq_sk) = key::Key::generate_falcon_raw();
+                    let raw_sigil = key::Key::crockford_sigil_10_raw(&pq_pk);
+                    local_count += 1;
+                    if local_count & 63 == 0 {
+                        attempts_ref.fetch_add(64, Ordering::Relaxed);
+                    }
+                    if raw_sigil.starts_with(prefix.as_str()) {
+                        if !found_ref.swap(true, Ordering::AcqRel) {
+                            attempts_ref.fetch_add(local_count & 63, Ordering::Relaxed);
+                            let _ = tx.send((pq_pk, pq_sk));
+                        }
+                        return;
+                    }
+                }
+            });
+        }
+        drop(tx);
+
+        loop {
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                Ok(pair) => break Some(pair),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let total = attempts.load(Ordering::Relaxed);
+                    let elapsed = started.elapsed().as_secs_f64();
+                    let rate = if elapsed > 0.0 {
+                        total as f64 / elapsed
+                    } else {
+                        0.0
+                    };
+                    println!(
+                        "Progress: {} keys checked ({:.1}s, {:.0} keys/s)...",
+                        total, elapsed, rate
+                    );
+                    let _ = io::stdout().flush();
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+            }
+        }
+    });
+
+    if let Some((pq_pk, pq_sk)) = winner {
+        let total = attempts.load(Ordering::Relaxed);
+        let elapsed = started.elapsed().as_secs_f64();
+        let rate = if elapsed > 0.0 {
+            total as f64 / elapsed
+        } else {
+            0.0
+        };
+        let key = key::Key::from_falcon_raw(pq_pk, pq_sk, name, time, expires);
+        let sigil_id = key.to_sigid_id();
+        println!(
+            "Found Sigil ID: 💠{} after {} attempts in {:.1}s ({:.0} keys/s)",
+            sigil_id, total, elapsed, rate
+        );
+        fs::create_dir_all(&enclave_dir)?;
+        let out_path = format!(
+            "{}/{}",
+            enclave_dir,
+            key::enclave::Enclave::sigil_filename(&key.sigil_bytes())
+        );
+        println!("Writing key to {}", out_path);
+        fs::write(out_path, key.to_vec()?)?;
+    }
+
     Ok(())
 }

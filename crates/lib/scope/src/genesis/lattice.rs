@@ -15,7 +15,7 @@ impl Scope {
             bail!("No data payload for lattice:genesis");
         }
         let data: RhexData = cbor2::from_slice(&rhex.data)?;
-        let (at, key) = match data {
+        let (at, _key) = match data {
             RhexData::Mixed { meta, binary } => {
                 let json: Value = serde_json::from_slice(&meta)?;
                 let at = json.get("at");
@@ -47,7 +47,7 @@ impl Scope {
                 quorum: vec!["world_line_zero".to_string()],
                 delay: 0,
                 rt: vec!["policy:set".to_string()],
-                window: 1_000,
+                window: 25_000,
             }],
             eff: 1,
             exp: 1_000_000_000_000_000,
@@ -58,12 +58,12 @@ impl Scope {
 
         self.add_membership(
             "world_line_zero".to_string(),
-            vec![key.clone()],
+            vec![rhex.intent.author],
             Membership {
                 issued: 0,
                 eff: 0,
                 exp: 1_000_000_000_000_000,
-                by: key,
+                by: rhex.intent.author,
             },
         )?;
         Ok(())

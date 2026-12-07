@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use iroh::{EndpointId, PublicKey};
+use iroh::EndpointId;
 use rand::random;
 
 use crate::{Rhex, context::RhexContext, intent::RhexIntent, signature::RhexSignature};
@@ -9,7 +9,7 @@ impl Rhex {
         prev: Option<[u8; 32]>,
         scope: String,
         nonce: Option<[u8; 16]>,
-        author: PublicKey,
+        author: [u8; 10],
         usher: EndpointId,
         rt: String,
         schema: Option<String>,

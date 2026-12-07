@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
-use minicbor::{Decode, Encode};
+use serde::{Deserialize, Serialize};
 
 use crate::{descriptor::DescriptorAction, registry::TransformRegistry};
 
@@ -9,7 +9,7 @@ impl TransformRegistry {
     pub fn from_file(file: &String, trans_dir: &String) -> Result<Self> {
         // Get the stored registry
         let trans_file_bin = std::fs::read(file)?;
-        let trans_file: Vec<TransFileTriggers> = minicbor::decode(&trans_file_bin)?;
+        let trans_file: Vec<TransFileTriggers> = cbor2::from_slice(&trans_file_bin)?;
 
         let mut trans_reg = TransformRegistry::new();
         for trans in trans_file {
@@ -53,23 +53,17 @@ impl TransformRegistry {
                 }
             }
         }
-        std::fs::write(file, minicbor::to_vec(output)?)?;
+        std::fs::write(file, cbor2::to_canonical_vec(&output)?)?;
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, Encode, Decode)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransFileTriggers {
-    #[n(0)]
     name: String,
-    #[n(1)]
     scope: String,
-    #[n(2)]
     rt: String,
-    #[n(3)]
     inputs: Vec<(String, String)>,
-    #[n(4)]
     outputs: Vec<(String, String)>,
-    #[n(5)]
     action: DescriptorAction,
 }

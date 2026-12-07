@@ -4,8 +4,8 @@ use anyhow::Result;
 use libloading::{Library, Symbol};
 
 use crate::{
-    context::TransformContext, descriptor::DescriptorAction, entry::TranformEntry,
-    loaded::LoadedTransform, package::TransformPackage,
+    context::{TransformContext, TransformHostBuffers}, descriptor::{DescriptorAction, TransformDescriptor},
+    entry::TranformEntry, loaded::LoadedTransform, package::TransformPackage,
 };
 
 pub type Registry = HashMap<[u8; 32], LoadedTransform>;
@@ -27,77 +27,100 @@ impl TransformRegistry {
     }
 
     pub fn add_transform(&mut self, name: &String, mount: &String, path: &String) -> Result<()> {
-        // Load from disk first
         let full_path = format!("{}{}.trans", path, name);
         let pkg = TransformPackage::disk_get(full_path)?;
+        self.add_transform_from_package(pkg, mount)?;
+        Ok(())
+    }
 
-        // Verify hash
-        let hash = blake3::hash(&pkg.binary);
-        if hash.as_bytes() != &pkg.descriptor.hash {
+    /// Verifies `blake3(binary) == expected_hash`, caches the platform native library
+    /// (`DLL_EXTENSION`), loads `RHEX_TRANSFORM`, and mounts `descriptor` at `mount`.
+    pub fn add_transform_with_binary(
+        &mut self,
+        descriptor: TransformDescriptor,
+        binary: &[u8],
+        expected_hash: [u8; 32],
+        mount: &str,
+    ) -> Result<[u8; 32]> {
+        let hash = blake3::hash(binary);
+        if hash.as_bytes() != &expected_hash {
             anyhow::bail!("Failed hash verification loading transform!");
-        };
-
-        // clone to cache in case the package disappears
-        let path =
-            PathBuf::from(format!("./trans_cache/{}.dylib", hex::encode(hash.as_bytes())).as_str());
-        if !path.exists() {
-            fs::create_dir_all("./trans_cache/")?;
-            fs::write(&path, &pkg.binary)?;
+        }
+        let hash_bytes = *hash.as_bytes();
+        if self.registry.contains_key(&hash_bytes) {
+            self.mount(&mount.to_string(), descriptor)?;
+            return Ok(hash_bytes);
         }
 
-        // dlopen
-        let lib = unsafe { Library::new(&path) }?;
+        let ext = std::env::consts::DLL_EXTENSION;
+        let cache_path =
+            PathBuf::from(format!("./trans_cache/{}.{ext}", hex::encode(hash_bytes)).as_str());
+        if !cache_path.exists() {
+            fs::create_dir_all("./trans_cache/")?;
+            fs::write(&cache_path, binary)?;
+        }
 
-        // Load the symbol
+        let lib = unsafe { Library::new(&cache_path) }?;
         let symbol: Symbol<*const TranformEntry> = unsafe { lib.get(b"RHEX_TRANSFORM")? };
-
-        // Safety: symbol points into the loaded library which we are running
         let entry_ref: &'static TranformEntry = unsafe { &**symbol };
 
-        // Insert into the registry
         self.registry.insert(
-            hash.as_bytes().clone(),
+            hash_bytes,
             LoadedTransform {
-                descriptor: pkg.descriptor.clone(),
+                descriptor: descriptor.clone(),
                 entry: entry_ref,
                 library: lib,
             },
         );
-
-        // Mount the trigger
-        self.mount(mount, pkg.descriptor.clone())?;
-
-        Ok(())
+        self.mount(&mount.to_string(), descriptor)?;
+        Ok(hash_bytes)
     }
 
-    pub fn remove_transform(&mut self, hash: [u8; 32]) {
-        self.registry.remove(&hash);
-        // TODO: make it remove the hooks too
-    }
-
-    /// # run
-    /// Executes a single transform with the input already CBORed
-    ///
-    pub fn run(&self, hash: &[u8; 32], input: &[u8]) -> Result<Vec<u8>> {
-        let transform = self.registry.get(hash);
-        if transform.is_none() {
-            anyhow::bail!("Transform not found");
+    /// Verifies `pkg.descriptor.hash == blake3(pkg.binary)`, caches the native library,
+    /// loads `RHEX_TRANSFORM`, and mounts it at `mount`.
+    pub fn add_transform_from_package(
+        &mut self,
+        pkg: TransformPackage,
+        mount: &str,
+    ) -> Result<[u8; 32]> {
+        if pkg.binary.is_empty() {
+            anyhow::bail!("TransformPackage has no inline binary; resolve platform target URI first");
         }
-        let transform = transform.unwrap();
+        let expected = pkg.descriptor.hash;
+        self.add_transform_with_binary(pkg.descriptor, &pkg.binary, expected, mount)
+    }
+
+    /// Unloads a transform and prunes all of its trigger hooks.
+    pub fn remove_transform(&mut self, hash: [u8; 32]) -> bool {
+        let removed = self.registry.remove(&hash).is_some();
+        for mountings in self.triggers.values_mut() {
+            for rt_map in mountings.values_mut() {
+                for hashes in rt_map.values_mut() {
+                    hashes.retain(|&h| h != hash);
+                }
+            }
+        }
+        removed
+    }
+
+    pub fn list_descriptors(&self) -> Vec<TransformDescriptor> {
+        self.registry
+            .values()
+            .map(|t| t.descriptor.clone())
+            .collect()
+    }
+
+    /// Executes a single transform with `input` already CBOR-encoded.
+    pub fn run(&self, hash: &[u8; 32], input: &[u8]) -> Result<Vec<u8>> {
+        let transform = self
+            .registry
+            .get(hash)
+            .ok_or_else(|| anyhow::anyhow!("Transform not found"))?;
         let entry = transform.entry;
-        let mut input = TransformContext {
-            input: input,
-            output: &mut None,
-            diag: &mut None,
-        };
-        println!("Firing transform: {}", transform.descriptor.name);
-        let result = (entry.entry)(&mut input);
-        println!("Result: {:?}", result);
-
-        let output = input.output.clone();
-        let _diag = input.diag.clone();
-        // TODO: Figure out how/what we are doing with diag.
-
-        Ok(output.unwrap())
+        let mut host = TransformHostBuffers::default();
+        let mut ctx = TransformContext::with_host(input, &mut host);
+        let _result = (entry.entry)(&mut ctx);
+        host.output
+            .ok_or_else(|| anyhow::anyhow!("Transform returned no output"))
     }
 }

@@ -6,7 +6,7 @@ use scope::rhex::{
     context::RhexContext,
     data::RhexData,
     intent::RhexIntent,
-    signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+    signature::{RhexSignature, RhexSignatureType},
 };
 use serde_json::json;
 
@@ -29,9 +29,9 @@ pub fn first_key_grant(
 
     intent.prev = Some(prev.clone());
     intent.scope = "".to_string();
-    intent.author = master_key.clone();
+    intent.author = enclave.sigil_for_iroh(master_key).unwrap_or_else(|_| scope::rhex::signature::sigil_bytes_for_pk(master_key.as_bytes()));
     intent.usher = master_key.clone();
-    intent.schema = Some("rhex://schema.key.grant/@0".to_string());
+    intent.schema = Some("lattice://schema.key.grant/@0".to_string());
     intent.rt = "key:grant".to_string();
     intent.data_hash = Some(data.get_data_hash());
 
@@ -41,40 +41,14 @@ pub fn first_key_grant(
     };
 
     let mut rhex = Rhex::build_with(&intent, &Some(context), &vec![], &Some(data.to_vec()?));
-    let agile_key = AgileKey {
-        algo: RhexSigAlgo::Ed25519,
-        key_bytes: master_key.to_vec(),
-    };
+    let (a_pq, a_pk, a_sig) = enclave.sign_agile(master_key, &rhex.get_hash(RhexSignatureType::Author))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(a_pq, &a_pk, a_sig, RhexSignatureType::Author));
 
-    let author_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(master_key, &rhex.get_hash(RhexSignatureType::Author))?
-            .to_vec(),
-        t: RhexSignatureType::Author,
-    };
-    rhex.sigs.push(author_sig);
+    let (u_pq, u_pk, u_sig) = enclave.sign_agile(master_key, &rhex.get_hash(RhexSignatureType::Usher))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(u_pq, &u_pk, u_sig, RhexSignatureType::Usher));
 
-    let usher_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(master_key, &rhex.get_hash(RhexSignatureType::Usher))?
-            .to_vec(),
-        t: RhexSignatureType::Usher,
-    };
-    rhex.sigs.push(usher_sig);
-
-    let quorum_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(
-                master_key,
-                &rhex.get_hash(RhexSignatureType::Quorum(time.clone())),
-            )?
-            .to_vec(),
-        t: RhexSignatureType::Quorum(time.clone()),
-    };
-    rhex.sigs.push(quorum_sig);
+    let (q_pq, q_pk, q_sig) = enclave.sign_agile(master_key, &rhex.get_hash(RhexSignatureType::Quorum(time.clone())))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(q_pq, &q_pk, q_sig, RhexSignatureType::Quorum(time.clone())));
 
     rhex.curr = Some(rhex.calc_curr());
     rhex.single_disk_put(format!("{}/key_grant.rhex", output).as_str())?;

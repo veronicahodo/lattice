@@ -3,7 +3,7 @@ use iroh::PublicKey;
 use rhex::{
     Rhex,
     data::RhexData,
-    rt_structs::usher::{RtUsherAssign, RtUsherDismiss, UsherRole},
+    rt_structs::usher::{RtUsherAssign, RtUsherDismiss, RtUsherMirror, UsherRole},
 };
 use serde_json::Value;
 
@@ -44,7 +44,8 @@ fn process_json_usher_assign(json: &Vec<u8>, binary: &Vec<u8>) -> Result<RtUsher
             None => bail!("`usher:assign` couldn't convert roles from JSON"),
             Some(data) => {
                 for item in data {
-                    let role = UsherRole::from_string(&item.as_str().unwrap().to_string())?;
+                    let item_str = item.as_str().ok_or_else(|| anyhow::anyhow!("usher:assign role must be a string"))?;
+                    let role = UsherRole::from_string(&item_str.to_string())?;
                     roles.push(role)
                 }
             }
@@ -53,16 +54,17 @@ fn process_json_usher_assign(json: &Vec<u8>, binary: &Vec<u8>) -> Result<RtUsher
 
     let eff = match json.get("eff") {
         None => 0 as u64,
-        Some(eff) => eff.as_u64().unwrap(),
+        Some(eff) => eff.as_u64().ok_or_else(|| anyhow::anyhow!("usher:assign eff must be u64"))?,
     };
     let exp = match json.get("exp") {
         None => 0 as u64,
-        Some(exp) => exp.as_u64().unwrap(),
+        Some(exp) => exp.as_u64().ok_or_else(|| anyhow::anyhow!("usher:assign exp must be u64"))?,
     };
 
     Ok(RtUsherAssign {
         roles,
         keys,
+        pq_keys: vec![],
         eff,
         exp,
     })
@@ -79,7 +81,8 @@ fn process_mixed_usher_dismiss(meta: &Vec<u8>, binary: &Vec<u8>) -> Result<RtUsh
             None => bail!("roles defined, but not array for verify `usher:dismiss`"),
             Some(roles) => {
                 for role in roles {
-                    roles_json.push(UsherRole::from_string(&role.as_str().unwrap().to_string())?);
+                    let role_str = role.as_str().ok_or_else(|| anyhow::anyhow!("usher:dismiss role must be a string"))?;
+                    roles_json.push(UsherRole::from_string(&role_str.to_string())?);
                 }
             }
         },
@@ -89,4 +92,12 @@ fn process_mixed_usher_dismiss(meta: &Vec<u8>, binary: &Vec<u8>) -> Result<RtUsh
         roles: roles_json,
         keys,
     })
+}
+
+pub fn verify_usher_mirror(rhex: &Rhex) -> Result<RtUsherMirror> {
+    match RhexData::from_slice(&rhex.data) {
+        Err(_) => bail!("verify `usher:mirror` could not CBOR decode data"),
+        Ok(RhexData::Binary(bin)) => Ok(RtUsherMirror::from_slice(&bin)?),
+        Ok(_) => bail!("verify `usher:mirror` expected RhexData::Binary"),
+    }
 }

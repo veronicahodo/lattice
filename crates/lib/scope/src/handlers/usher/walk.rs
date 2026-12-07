@@ -1,5 +1,5 @@
 use anyhow::Result;
-use rhex::{Rhex, rt_structs::usher::UsherStatus};
+use rhex::{Rhex, rt_structs::usher::{UsherRole, UsherStatus}};
 
 use crate::{Scope, handlers};
 
@@ -9,7 +9,7 @@ pub fn walk_usher_assign(rhex: &Rhex, scope: &mut Scope) -> Result<()> {
     for role in &usher_assign.roles {
         let usher_role = scope.ushers.entry(role.clone()).or_default();
 
-        let time = rhex.context.clone().unwrap().at.clone();
+        let time = rhex.context.as_ref().ok_or_else(|| anyhow::anyhow!("Missing context on usher:assign"))?.at;
         let status = UsherStatus {
             issued: time,
             eff: usher_assign.eff.clone(),
@@ -38,6 +38,22 @@ pub fn walk_usher_dismiss(rhex: &Rhex, scope: &mut Scope) -> Result<()> {
                 role_map.remove(key);
             }
         }
+    }
+    Ok(())
+}
+
+pub fn walk_usher_mirror(rhex: &Rhex, scope: &mut Scope) -> Result<()> {
+    let mirror = handlers::usher::verify::verify_usher_mirror(rhex)?;
+    let time = rhex.context.as_ref().map(|c| c.at).unwrap_or(0);
+    let status = UsherStatus {
+        issued: time,
+        eff: mirror.eff,
+        exp: mirror.exp,
+        by: rhex.intent.author,
+    };
+    let usher_role = scope.ushers.entry(UsherRole::Mirror).or_default();
+    for key in &mirror.keys {
+        usher_role.entry(*key).or_default().push(status.clone());
     }
     Ok(())
 }

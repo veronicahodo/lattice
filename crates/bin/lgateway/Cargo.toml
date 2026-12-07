@@ -3,6 +3,14 @@ name = "lgateway"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "lgateway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lgateway"
+path = "src/main.rs"
+
 [dependencies]
 tokio = { workspace = true }
 axum = { workspace = true }
@@ -15,8 +23,11 @@ base64 = { workspace = true }
 tower-http = { workspace = true }
 comms = { path = "../../lib/comms" }
 iroh = { workspace = true }
-scope = { path = "../../lib/scope" }
 rhex = { path = "../../lib/rhex" }
 cbor2 = { workspace = true }
-lattice = { path = "../../lib/lattice" }
 key = { path = "../../lib/key" }
+util = { path = "../../lib/util" }
+futures-lite = { workspace = true }
+hex = { workspace = true }
+blake3 = { workspace = true }
+base32 = { workspace = true }

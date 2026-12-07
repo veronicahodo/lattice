@@ -1,16 +1,56 @@
 use anyhow::{Result, bail};
 use iroh::PublicKey;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+mod pq_usher_pairs_bytes {
+    use super::*;
+    pub fn serialize<S: Serializer>(
+        pairs: &Vec<(PublicKey, Vec<u8>)>,
+        ser: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let refs: Vec<(PublicKey, &serde_bytes::Bytes)> = pairs
+            .iter()
+            .map(|(pk, b)| (*pk, serde_bytes::Bytes::new(b)))
+            .collect();
+        refs.serialize(ser)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> std::result::Result<Vec<(PublicKey, Vec<u8>)>, D::Error> {
+        let raw: Vec<(PublicKey, serde_bytes::ByteBuf)> = Vec::deserialize(de)?;
+        Ok(raw.into_iter().map(|(pk, b)| (pk, b.into_vec())).collect())
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtUsherAssign {
     pub roles: Vec<UsherRole>,
     pub keys: Vec<PublicKey>,
+    #[serde(default, with = "pq_usher_pairs_bytes")]
+    pub pq_keys: Vec<(PublicKey, Vec<u8>)>,
     pub eff: u64,
     pub exp: u64,
 }
 
 impl RtUsherAssign {
+    pub fn from_slice(slice: &Vec<u8>) -> Result<Self> {
+        Ok(cbor2::from_slice(slice)?)
+    }
+
+    pub fn to_vec(&self) -> Result<Vec<u8>> {
+        Ok(cbor2::to_canonical_vec(self)?)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RtUsherMirror {
+    pub keys: Vec<PublicKey>,
+    pub eff: u64,
+    pub exp: u64,
+}
+
+impl RtUsherMirror {
     pub fn from_slice(slice: &Vec<u8>) -> Result<Self> {
         Ok(cbor2::from_slice(slice)?)
     }
@@ -88,5 +128,5 @@ pub struct UsherStatus {
     pub issued: u64,
     pub eff: u64,
     pub exp: u64,
-    pub by: PublicKey,
+    pub by: [u8; 10],
 }

@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use rhex::{
     Rhex,
     data::RhexData,
-    rt_structs::scope::{RtScopeGenesis, RtScopeRequest},
+    rt_structs::scope::{RtScopeGenesis, RtScopeRequest, RtScopeRevoke},
 };
 
 pub fn verify_scope_genesis(rhex: &Rhex) -> Result<RtScopeGenesis> {
@@ -28,4 +28,16 @@ pub fn verify_scope_request(rhex: &Rhex) -> Result<RtScopeRequest> {
     };
 
     Ok(scope_request)
+}
+
+pub fn verify_scope_revoke(rhex: &Rhex) -> Result<RtScopeRevoke> {
+    match RhexData::from_slice(&rhex.data) {
+        Err(_) => bail!("verify `scope:revoke` failed CBOR decode"),
+        Ok(RhexData::Binary(bin)) => Ok(RtScopeRevoke::from_slice(&bin)?),
+        Ok(RhexData::Json(j)) => Ok(serde_json::from_slice(&j)?),
+        Ok(RhexData::None) => Ok(RtScopeRevoke {
+            reason: String::new(),
+        }),
+        Ok(_) => bail!("Wrong data type on verify `scope:revoke`"),
+    }
 }

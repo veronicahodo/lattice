@@ -45,6 +45,7 @@ pub mod web;
 pub struct Rhex {
     pub magic: [u8; 6],
     pub intent: RhexIntent,
+    #[serde(with = "serde_bytes")]
     pub data: Vec<u8>,
     pub context: Option<RhexContext>,
     pub sigs: Vec<RhexSignature>,
@@ -53,8 +54,8 @@ pub struct Rhex {
 
 impl Rhex {
     pub const MAGIC: [u8; 6] = *b"RHEX\x00\x03";
-    pub const MAX_DATA: usize = 1024;
-    pub const MAX_OVERALL: usize = 4096;
+    pub const MAX_DATA: usize = 2_048;
+    pub const MAX_OVERALL: usize = 10_240;
 
     pub fn new() -> Self {
         Self {
@@ -67,6 +68,28 @@ impl Rhex {
         }
     }
 
+    /// Blind 32-byte digest of `(author_sigs || usher_sigs)` sent to Quorum / Observer nodes
+    /// without revealing record content or scope policy.
+    pub fn observer_digest(&self) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        let author_hash = self.get_sig_group_hash(&RhexSignatureType::Author);
+        let usher_hash = self.get_sig_group_hash(&RhexSignatureType::Usher);
+        hasher.update(b"RHEX_OBSERVED_SIG_0");
+        hasher.update(&author_hash);
+        hasher.update(&usher_hash);
+        hasher.finalize().into()
+    }
+
+    /// Time-bound digest signed by a blind-hash Micromark Observer:
+    /// `BLAKE3("RHEX_OBSERVER_TIME_0" || blind_digest || time_micromarks_le)`.
+    pub fn observer_time_hash(blind_digest: &[u8; 32], time_micromarks: u64) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"RHEX_OBSERVER_TIME_0");
+        hasher.update(blind_digest);
+        hasher.update(&time_micromarks.to_le_bytes());
+        hasher.finalize().into()
+    }
+
     pub fn get_hash(&self, sig_type: RhexSignatureType) -> [u8; 32] {
         match sig_type {
             RhexSignatureType::Author => self.intent.get_sig_hash(),
@@ -76,19 +99,15 @@ impl Rhex {
 
                 hasher.update(b"RHEX_USHER_SIG_0");
                 hasher.update(&author_hash);
-                hasher.update(&self.context.clone().unwrap().get_hash());
+                let ctx_hash = self.context.as_ref().map(|c| c.get_hash()).unwrap_or([0u8; 32]);
+                hasher.update(&ctx_hash);
                 hasher.finalize().into()
             }
-            RhexSignatureType::Quorum(_) | RhexSignatureType::Observer(_) => {
-                let mut hasher = blake3::Hasher::new();
-                let author_hash = self.get_sig_group_hash(&RhexSignatureType::Author);
-                let usher_hash = self.get_sig_group_hash(&RhexSignatureType::Usher);
-                hasher.update(b"RHEX_OBSERVED_SIG_0");
-                hasher.update(&author_hash);
-                hasher.update(&usher_hash);
-                hasher.finalize().into()
+            RhexSignatureType::Quorum(_) => self.observer_digest(),
+            RhexSignatureType::Observer(time_micromarks) => {
+                Self::observer_time_hash(&self.observer_digest(), time_micromarks)
             }
-            RhexSignatureType::Other => unimplemented!(),
+            RhexSignatureType::Other => [0u8; 32],
         }
     }
 
@@ -134,16 +153,13 @@ impl Rhex {
     /// Calculates the current hash of the record
     /// H(label | intent | context | sigs)
     pub fn calc_curr(&self) -> [u8; 32] {
-        let sigs = Self::to_sorted(&self.sigs);
-
-        let iroh = IrohRhex {
-            intent: self.intent.clone(),
-            context: self.context.clone().unwrap(),
-            sigs,
+        let Ok(iroh) = self.to_iroh() else {
+            return [0u8; 32];
         };
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&iroh.to_vec().unwrap());
-        hasher.finalize().into()
+        let Ok(bytes) = iroh.to_vec() else {
+            return [0u8; 32];
+        };
+        blake3::hash(&bytes).into()
     }
 
     pub fn calc_iroh_final(&self) -> Result<Hash> {
@@ -173,16 +189,17 @@ impl Rhex {
     }
 
     pub fn single_disk_put(&self, path: &str) -> Result<()> {
-        std::fs::write(path, &self.to_vec())?;
+        let tmp = format!("{path}.tmp");
+        std::fs::write(&tmp, &self.to_vec())?;
+        std::fs::rename(&tmp, path)?;
         Ok(())
     }
 
     pub fn validate_curr(&self) -> bool {
-        if self.curr.is_none() {
+        let Some(expected) = self.curr else {
             return false;
-        }
-        let hash = self.calc_curr();
-        hash == self.curr.unwrap()
+        };
+        self.calc_curr() == expected
     }
 
     pub fn validate(&self) -> Result<bool> {

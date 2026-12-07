@@ -1,6 +1,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
+pub mod log;
+
 pub fn value_to_string_arr(val: Value) -> Result<Vec<String>> {
     let foo: Vec<String> = val
         .as_array()

@@ -82,7 +82,64 @@ pub fn print_gt(time: &u64) -> String {
 
     // Format according to GT[Sol.Luna.Turn@Mark.Submark.Micromarks]
     format!(
-        "GT[{}.{}.{}@{}.{}.{}]",
-        sol, luna, turn, mark, submark, micromarks
+        "GT[{}.{luna:02}.{turn:02}@{mark:03}.{submark:03}.{micromarks:03}]",
+        sol
     )
+}
+
+/// External physics-aligned time source trait (e.g., stellar observation,
+/// GNSS PPS/NMEA, or hardware atomic clock). Implement and pass to
+/// `get_disciplined_time_ms` / `check_clock_drift_ms` when hardware is attached.
+pub trait TimePulseSource {
+    fn source_name(&self) -> &'static str;
+    fn current_unix_ms(&self) -> Option<i64>;
+}
+
+/// Default local OS wall-clock pulse source.
+pub struct SystemClockPulse;
+
+impl TimePulseSource for SystemClockPulse {
+    fn source_name(&self) -> &'static str {
+        "system-clock"
+    }
+
+    fn current_unix_ms(&self) -> Option<i64> {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_millis() as i64)
+    }
+}
+
+/// Stub GNSS fallback pulse source for future hardware / NMEA integration.
+/// Currently returns `None` so callers fall back to `SystemClockPulse`.
+pub struct GnssFallbackPulse;
+
+impl TimePulseSource for GnssFallbackPulse {
+    fn source_name(&self) -> &'static str {
+        "gnss-fallback-stub"
+    }
+
+    fn current_unix_ms(&self) -> Option<i64> {
+        None
+    }
+}
+
+/// Returns Unix ms from `external` if available, otherwise falls back to
+/// `SystemClockPulse`.
+pub fn get_disciplined_time_ms(external: Option<&dyn TimePulseSource>) -> i64 {
+    if let Some(src) = external
+        && let Some(ms) = src.current_unix_ms()
+    {
+        return ms;
+    }
+    SystemClockPulse.current_unix_ms().unwrap_or(0)
+}
+
+/// Computes signed drift (in ms) between local `SystemClockPulse` and an
+/// external `TimePulseSource`, returning `None` if the external stub is unattached.
+pub fn check_clock_drift_ms(external: &dyn TimePulseSource) -> Option<i64> {
+    let ext = external.current_unix_ms()?;
+    let sys = SystemClockPulse.current_unix_ms()?;
+    Some(sys - ext)
 }

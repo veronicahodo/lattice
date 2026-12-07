@@ -1,7 +1,12 @@
 pub mod alias;
+pub mod data;
+pub mod identity;
+pub mod image;
+pub mod video;
 pub mod key;
 pub mod lattice;
 pub mod policy;
 pub mod request;
 pub mod scope;
+pub mod swarm;
 pub mod usher;

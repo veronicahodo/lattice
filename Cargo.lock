@@ -356,6 +356,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "blobstore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "hex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -419,6 +430,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -552,13 +565,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "blake3",
  "cbor2",
  "iroh",
  "key",
  "lattice",
- "minicbor",
  "serde",
  "time 0.1.0",
+ "tokio",
+ "util",
 ]
 
 [[package]]
@@ -870,6 +885,12 @@ dependencies = [
  "once_cell",
  "winapi",
 ]
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "ed25519"
@@ -1189,16 +1210,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "genesis"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "rhex",
- "serde_json",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1213,6 +1224,18 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi 5.3.0",
+ "wasip2",
+]
+
+[[package]]
+name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
@@ -1220,7 +1243,7 @@ dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "r-efi",
+ "r-efi 6.0.0",
  "rand_core 0.10.1",
  "wasm-bindgen",
 ]
@@ -1234,6 +1257,12 @@ dependencies = [
  "opaque-debug",
  "polyval",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "gloo-timers"
@@ -1439,7 +1468,6 @@ dependencies = [
  "cbor2",
  "iroh",
  "lattice",
- "minicbor",
  "serde",
 ]
 
@@ -2036,6 +2064,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2044,20 +2082,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "json2rdata"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "cbor2",
- "clap",
- "lattice",
- "minicbor",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -2072,6 +2096,8 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "hex",
  "iroh",
+ "pqcrypto-falcon",
+ "pqcrypto-traits",
  "rand",
  "serde",
 ]
@@ -2088,7 +2114,6 @@ dependencies = [
  "iroh",
  "key",
  "rand",
- "rhex",
 ]
 
 [[package]]
@@ -2097,6 +2122,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cbor2",
+ "hex",
  "iroh",
  "scope",
  "serde",
@@ -2119,20 +2145,23 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base32",
  "base64 0.22.1",
+ "blake3",
  "cbor2",
  "clap",
  "comms",
+ "futures-lite",
+ "hex",
  "iroh",
  "key",
- "lattice",
  "rand",
  "rhex",
- "scope",
  "serde",
  "serde_json",
  "tokio",
  "tower-http 0.7.1",
+ "util",
 ]
 
 [[package]]
@@ -2253,26 +2282,6 @@ checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
 dependencies = [
  "mime",
  "unicase",
-]
-
-[[package]]
-name = "minicbor"
-version = "2.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
-dependencies = [
- "minicbor-derive",
-]
-
-[[package]]
-name = "minicbor-derive"
-version = "0.19.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84f5ad8dfe10176465fe33f19ecfcf08783ba66630fdb40b2e4542547c1046f0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -3060,6 +3069,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
+name = "pqcrypto-falcon"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01a0e72acca23e8bc9886f26396adbc1a2c71fc0b841723415ee245cdc5b395c"
+dependencies = [
+ "cc",
+ "glob",
+ "libc",
+ "pqcrypto-internals",
+ "pqcrypto-traits",
+]
+
+[[package]]
+name = "pqcrypto-internals"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a326caf27cbf2ac291ca7fd56300497ba9e76a8cc6a7d95b7a18b57f22b61d"
+dependencies = [
+ "cc",
+ "dunce",
+ "getrandom 0.3.4",
+ "libc",
+]
+
+[[package]]
+name = "pqcrypto-traits"
+version = "0.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94e851c7654eed9e68d7d27164c454961a616cf8c203d500607ef22c737b51bb"
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3141,6 +3181,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "r-efi"
+version = "5.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
 name = "r-efi"
@@ -3319,6 +3365,7 @@ name = "rhex"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base32",
  "base64 0.22.1",
  "blake3",
  "cbor2",
@@ -3327,7 +3374,8 @@ dependencies = [
  "iroh",
  "iroh-blobs",
  "key",
- "minicbor",
+ "pqcrypto-falcon",
+ "pqcrypto-traits",
  "rand",
  "serde",
  "serde-big-array",
@@ -3349,7 +3397,7 @@ dependencies = [
  "hex",
  "iroh",
  "key",
- "minicbor",
+ "rand",
  "scope",
  "serde",
  "serde_json",
@@ -3523,7 +3571,7 @@ dependencies = [
  "cbor2",
  "hex",
  "iroh",
- "minicbor",
+ "key",
  "rand",
  "rhex",
  "serde",
@@ -4367,6 +4415,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "trans-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "cbor2",
+ "clap",
+ "comms",
+ "hex",
+ "iroh",
+ "key",
+ "lattice",
+ "rhex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "transform",
+]
+
+[[package]]
 name = "transform"
 version = "0.1.0"
 dependencies = [
@@ -4375,7 +4444,6 @@ dependencies = [
  "cbor2",
  "hex",
  "libloading",
- "minicbor",
  "rhex",
  "serde",
  "serde_json",
@@ -4465,6 +4533,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "blake3",
+ "blobstore",
  "cbor2",
  "clap",
  "comms",
@@ -4476,7 +4545,6 @@ dependencies = [
  "iroh-gossip",
  "key",
  "lattice",
- "minicbor",
  "rand",
  "serde",
  "serde_bytes",
@@ -4506,6 +4574,9 @@ name = "util"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hex",
+ "iroh",
+ "key",
  "serde_json",
 ]
 
@@ -4545,6 +4616,15 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "wasip2"
+version = "1.0.4+wasi-0.2.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
+dependencies = [
+ "wit-bindgen",
+]
 
 [[package]]
 name = "wasm-bindgen"
@@ -4967,6 +5047,12 @@ checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "wit-bindgen"
+version = "0.57.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wmi"

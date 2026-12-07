@@ -1,4 +1,5 @@
 use anyhow::Result;
+use comms::chatter::{ChatterResponse, ChatterResponseType};
 use iroh::PublicKey;
 use key::enclave::Enclave;
 use lattice::{
@@ -7,11 +8,10 @@ use lattice::{
         check::CheckStatus,
         context::RhexContext,
         intent::RhexIntent,
-        signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+        rt_structs::usher::UsherRole,
+        signature::{RhexSignature, RhexSignatureType},
     },
 };
-
-use comms::chatter::{ChatterResponse, ChatterResponseType};
 
 pub fn sign_as_quorum(
     address: &PublicKey,
@@ -22,13 +22,57 @@ pub fn sign_as_quorum(
     lattice: &Lattice,
 ) -> Result<ChatterResponse> {
     let rhex = Rhex::build_with(intent, &Some(context.clone()), sigs, &None);
-    let scope = lattice
-        .scopes
-        .get(&rhex.intent.scope)
-        .expect("Not a member of scope");
-    let time = time::get_current_time();
-    let status = scope.full_check(&rhex)?;
+    let Some(scope) = lattice.scopes.get(&rhex.intent.scope) else {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::NotUsherForThisScope]),
+            payload: vec![],
+        });
+    };
+    let time = if intent.rt == "lattice:genesis" {
+        0
+    } else {
+        time::get_current_time()
+    };
 
+    let is_open_genesis =
+        scope.name.is_empty() && scope.head.is_none() && intent.rt == "lattice:genesis";
+    let is_quorum_member = is_open_genesis
+        || scope
+            .usher_index_at(time)
+            .ok()
+            .map(|idx| {
+                idx.get(&UsherRole::Actor).is_some_and(|v| v.contains(address))
+                    || idx.get(&UsherRole::Quorum).is_some_and(|v| v.contains(address))
+            })
+            .unwrap_or(false);
+    if !is_quorum_member {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::NotUsherForThisScope]),
+            payload: vec![],
+        });
+    }
+
+    if rhex.get_sigs(&RhexSignatureType::Usher).unwrap_or_default().is_empty() {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::SignatureInvalid(1)]),
+            payload: vec![],
+        });
+    }
+
+    let status = if crate::swarm::is_swarm_join_claim_intent(&rhex.intent) {
+        if !crate::swarm::verify_inline_author_sig(&rhex) {
+            vec![CheckStatus::SignatureInvalid(0)]
+        } else if scope.head != rhex.intent.prev {
+            vec![CheckStatus::PrevHashMismatch { presented: rhex.intent.prev, expected: scope.head }]
+        } else {
+            vec![CheckStatus::Success]
+        }
+    } else {
+        scope.full_check(&rhex, &time)?
+    };
     if status != [CheckStatus::Success] {
         return Ok(ChatterResponse {
             version: 0,
@@ -37,19 +81,17 @@ pub fn sign_as_quorum(
         });
     }
     let sig_hash = rhex.get_hash(RhexSignatureType::Quorum(time));
-    let sig_bytes = enclave.sign(address, &sig_hash)?;
+    let (is_pq, pk_bytes, sig_bytes) = enclave.sign_agile(address, &sig_hash)?;
     Ok(ChatterResponse {
         version: 0,
         response: ChatterResponseType::QuorumSignResponse {
             sig_hash,
-            sig: RhexSignature {
-                pk: AgileKey {
-                    algo: RhexSigAlgo::Ed25519,
-                    key_bytes: address.to_vec(),
-                },
-                sig: sig_bytes.to_vec(),
-                t: RhexSignatureType::Quorum(time),
-            },
+            sig: RhexSignature::from_agile_sigil(
+                is_pq,
+                &pk_bytes,
+                sig_bytes,
+                RhexSignatureType::Quorum(time),
+            ),
         },
         payload: vec![],
     })

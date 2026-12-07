@@ -13,10 +13,12 @@ rand = { workspace = true }
 anyhow = { workspace = true }
 ed25519-dalek = { workspace = true }
 base64 = { workspace = true }
-minicbor = { workspace = true }
 iroh = { workspace = true }
 iroh-blobs = { workspace = true }
 cbor2 = { workspace = true }
 time = { path = "../time" }
 hex = { workspace = true }
 key = { path = "../key" }
+pqcrypto-falcon = { workspace = true }
+pqcrypto-traits = { workspace = true }
+base32 = { workspace = true }

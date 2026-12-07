@@ -7,7 +7,7 @@ use scope::rhex::{
     data::RhexData,
     intent::RhexIntent,
     rt_structs::policy::{RtPolicySet, Rule},
-    signature::{AgileKey, RhexSigAlgo, RhexSignature, RhexSignatureType},
+    signature::{RhexSignature, RhexSignatureType},
 };
 
 pub fn first_policy(
@@ -46,43 +46,21 @@ pub fn first_policy(
     let mut intent = RhexIntent::new();
     intent.prev = Some(prev.clone());
     intent.scope = "".to_string();
-    intent.author = pubkey.clone();
+    intent.author = enclave.sigil_for_iroh(&pubkey).unwrap_or_else(|_| scope::rhex::signature::sigil_bytes_for_pk(pubkey.as_bytes()));
     intent.usher = pubkey.clone();
-    intent.schema = Some("rhex://schema.scopes.policy.set/@0".to_string());
+    intent.schema = Some("lattice://schema.scopes.policy.set/@0".to_string());
     intent.rt = "policy:set".to_string();
     intent.data_hash = Some(data.get_data_hash());
 
     let context = RhexContext { at: 1, s: None };
 
     let mut rhex = Rhex::build_with(&intent, &Some(context), &vec![], &Some(data.to_vec()?));
-    let agile_key = AgileKey {
-        algo: RhexSigAlgo::Ed25519,
-        key_bytes: pubkey.as_bytes().to_vec(),
-    };
-    let author_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(&pubkey, &rhex.get_hash(RhexSignatureType::Author))?
-            .to_vec(),
-        t: RhexSignatureType::Author,
-    };
-    rhex.sigs.push(author_sig);
-    let usher_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(&pubkey, &rhex.get_hash(RhexSignatureType::Usher))?
-            .to_vec(),
-        t: RhexSignatureType::Usher,
-    };
-    rhex.sigs.push(usher_sig);
-    let quorum_sig = RhexSignature {
-        pk: agile_key.clone(),
-        sig: enclave
-            .sign(&pubkey, &rhex.get_hash(RhexSignatureType::Quorum(1)))?
-            .to_vec(),
-        t: RhexSignatureType::Quorum(1),
-    };
-    rhex.sigs.push(quorum_sig);
+    let (a_pq, a_pk, a_sig) = enclave.sign_agile(&pubkey, &rhex.get_hash(RhexSignatureType::Author))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(a_pq, &a_pk, a_sig, RhexSignatureType::Author));
+    let (u_pq, u_pk, u_sig) = enclave.sign_agile(&pubkey, &rhex.get_hash(RhexSignatureType::Usher))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(u_pq, &u_pk, u_sig, RhexSignatureType::Usher));
+    let (q_pq, q_pk, q_sig) = enclave.sign_agile(&pubkey, &rhex.get_hash(RhexSignatureType::Quorum(1)))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(q_pq, &q_pk, q_sig, RhexSignatureType::Quorum(1)));
     rhex.curr = Some(rhex.calc_curr());
     rhex.single_disk_put(format!("{}/first_policy.rhex", output).as_str())?;
 

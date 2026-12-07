@@ -44,9 +44,10 @@ pub fn verify_scope_request(rhex: &Rhex) -> Result<RtScopeRequest> {
         bail!("Can't `scope:request` for the root scope. Duh.")
     }
 
-    if !scope_request
-        .scope
-        .starts_with(&format!("{}.", rhex.intent.scope))
+    if !rhex.intent.scope.is_empty()
+        && !scope_request
+            .scope
+            .starts_with(&format!("{}.", rhex.intent.scope))
     {
         bail!("Requested scope is not a child of the parent")
     }

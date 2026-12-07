@@ -7,7 +7,7 @@ use scope::rhex::{
     self,
     context::RhexContext,
     data::RhexData,
-    signature::{AgileKey, RhexSigAlgo::Ed25519, RhexSignature, RhexSignatureType},
+    signature::{RhexSignature, RhexSignatureType},
 };
 use serde_json::json;
 
@@ -35,7 +35,7 @@ pub fn genesis(key: &[u8; 32], enclave: &Enclave, output: &String) -> Result<[u8
     // Build intent
     rhex.intent.prev = None;
     rhex.intent.scope = "".to_string();
-    rhex.intent.author = key_conv.clone();
+    rhex.intent.author = enclave.sigil_for_iroh(&key_conv).unwrap_or_else(|_| scope::rhex::signature::sigil_bytes_for_pk(key_conv.as_bytes()));
     rhex.intent.usher = key_conv.clone();
     rhex.intent.rt = "lattice:genesis".to_string();
     rhex.intent.schema = None;
@@ -44,32 +44,27 @@ pub fn genesis(key: &[u8; 32], enclave: &Enclave, output: &String) -> Result<[u8
     // Add context since we are the usher too
     rhex.context = Some(RhexContext { at: 0, s: None });
 
-    // Sign it like the dirty hoe we are.
-    let key = AgileKey {
-        algo: Ed25519,
-        key_bytes: key_conv.as_bytes().to_vec(),
-    };
-    rhex.sigs.push(RhexSignature {
-        pk: key.clone(),
-        sig: enclave
-            .sign(&key_conv, &rhex.get_hash(RhexSignatureType::Author))?
-            .to_vec(),
-        t: RhexSignatureType::Author,
-    });
-    rhex.sigs.push(RhexSignature {
-        pk: key.clone(),
-        sig: enclave
-            .sign(&key_conv, &rhex.get_hash(RhexSignatureType::Usher))?
-            .to_vec(),
-        t: RhexSignatureType::Usher,
-    });
-    rhex.sigs.push(RhexSignature {
-        pk: key.clone(),
-        sig: enclave
-            .sign(&key_conv, &rhex.get_hash(RhexSignatureType::Quorum(0)))?
-            .to_vec(),
-        t: RhexSignatureType::Quorum(0),
-    });
+    let (a_pq, a_pk, a_sig) = enclave.sign_agile(&key_conv, &rhex.get_hash(RhexSignatureType::Author))?;
+    rhex.sigs.push(RhexSignature::from_agile_inline(
+        a_pq,
+        a_pk,
+        a_sig,
+        RhexSignatureType::Author,
+    ));
+    let (u_pq, u_pk, u_sig) = enclave.sign_agile(&key_conv, &rhex.get_hash(RhexSignatureType::Usher))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(
+        u_pq,
+        &u_pk,
+        u_sig,
+        RhexSignatureType::Usher,
+    ));
+    let (q_pq, q_pk, q_sig) = enclave.sign_agile(&key_conv, &rhex.get_hash(RhexSignatureType::Quorum(0)))?;
+    rhex.sigs.push(RhexSignature::from_agile_sigil(
+        q_pq,
+        &q_pk,
+        q_sig,
+        RhexSignatureType::Quorum(0),
+    ));
 
     // Mark us complete
     rhex.curr = Some(rhex.calc_curr());

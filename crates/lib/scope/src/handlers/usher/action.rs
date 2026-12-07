@@ -12,3 +12,7 @@ pub fn action_usher_dismiss(_rhex: &Rhex) -> Result<()> {
 
     Ok(())
 }
+
+pub fn action_usher_mirror(_rhex: &Rhex) -> Result<()> {
+    Ok(())
+}

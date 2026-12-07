@@ -21,7 +21,7 @@ impl Scope {
         let head = if chain.len() == 0 {
             None
         } else {
-            chain[chain.len()].curr
+            chain[chain.len() - 1].curr
         };
         if head != rhex.intent.prev {
             return Ok(AppendStatus::ChainError {

@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, path::Path};
 
 use anyhow::Result;
 use iroh::PublicKey;
@@ -17,8 +17,12 @@ pub fn rebuild(config: &UsherIrohConfig) -> Result<Lattice> {
     let root_scope_bootstrap = format!("{}root_scope.rchain", &config.bootstrap);
 
     // First, torch {path}/scopes and {path}/usher_map.cbor
-    fs::remove_dir_all(&scope_path)?;
-    fs::remove_file(&usher_map_out)?;
+    if Path::new(&scope_path).exists() {
+        fs::remove_dir_all(&scope_path)?;
+    }
+    if Path::new(&usher_map_out).exists() {
+        fs::remove_file(&usher_map_out)?;
+    }
     fs::create_dir_all(&scope_path)?;
 
     // Load the bootstrap data
@@ -45,7 +49,7 @@ pub fn rebuild(config: &UsherIrohConfig) -> Result<Lattice> {
         &PublicKey::from_bytes(&lattice::Lattice::GENESIS_KEY)?,
     )?;
     // ...and populate it
-    root_scope.head = Some(root_rhex[root_rhex.len() - 1].calc_curr());
+    root_scope.head = root_rhex.last().map(|r| r.calc_curr());
 
     let mut lattice = lattice::Lattice::new();
     lattice.add_scope(&root_scope.clone());

@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtScopeGenesis {
     pub desc: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_create_hash: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_at: Option<u64>,
 }
 
 impl RtScopeGenesis {
@@ -32,7 +36,7 @@ impl RtScopeGenesis {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtScopeCreate {
     pub scope: String,
-    pub creator: PublicKey,
+    pub creator: [u8; 10],
     pub ushers: Vec<EndpointId>,
 }
 
@@ -113,4 +117,66 @@ impl RtScopeUpdate {
     pub fn from_slice(slice: &Vec<u8>) -> Result<Self> {
         Ok(cbor2::from_slice(slice)?)
     }
+}
+
+/// # RtScopeRevoke
+///
+/// Permanently freezes a scope against future appends (`scope:revoke`) while
+/// preserving historical records and `query:*` reads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RtScopeRevoke {
+    #[serde(default)]
+    pub reason: String,
+}
+
+impl RtScopeRevoke {
+    pub fn to_vec(&self) -> Result<Vec<u8>> {
+        Ok(cbor2::to_canonical_vec(self)?)
+    }
+
+    pub fn from_slice(slice: &Vec<u8>) -> Result<Self> {
+        Ok(cbor2::from_slice(slice)?)
+    }
+}
+
+/// # RtChainMerge (`chain:merge`)
+///
+/// Anchors a deterministic fork resolution on the winning chain, referencing
+/// the canonically packed CBOR losing-branch blob in `BlobStore`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RtChainMerge {
+    pub fork_prev: Option<[u8; 32]>,
+    pub winning_tip: [u8; 32],
+    pub losing_tip: [u8; 32],
+    pub losing_blob_hash: [u8; 32],
+    pub losing_blob_size: u64,
+}
+
+impl RtChainMerge {
+    pub fn to_vec(&self) -> Result<Vec<u8>> {
+        Ok(cbor2::to_canonical_vec(self)?)
+    }
+
+    pub fn from_slice(slice: &[u8]) -> Result<Self> {
+        Ok(cbor2::from_slice(slice)?)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LineageHop {
+    pub scope: String,
+    pub genesis_hash: Option<[u8; 32]>,
+    pub parent_create_hash: Option<[u8; 32]>,
+    pub parent_at: Option<u64>,
+    pub head: Option<[u8; 32]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LineageReport {
+    pub verified: bool,
+    pub root_genesis_hash: Option<[u8; 32]>,
+    pub hops: Vec<LineageHop>,
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proof_records: Vec<crate::Rhex>,
 }

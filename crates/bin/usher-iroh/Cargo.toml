@@ -15,7 +15,6 @@ iroh = { workspace = true }
 iroh-blobs = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
-minicbor = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 serde_bytes = { workspace = true }
@@ -29,3 +28,4 @@ hex = { workspace = true }
 blake3 = { workspace = true }
 futures-lite = { workspace = true }
 iroh-gossip = { workspace = true }
+blobstore = { path = "../../lib/blobstore" }

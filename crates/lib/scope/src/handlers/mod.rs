@@ -4,3 +4,4 @@ pub mod policy;
 pub mod request;
 pub mod scope;
 pub mod usher;
+pub mod swarm;

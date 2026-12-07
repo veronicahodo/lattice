@@ -8,10 +8,20 @@ use crate::check::CheckStatus;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RhexData {
     None,
-    Json(Vec<u8>),
-    Binary(Vec<u8>),
-    Mixed { meta: Vec<u8>, binary: Vec<u8> },
+    Json(#[serde(with = "serde_bytes")] Vec<u8>),
+    Binary(#[serde(with = "serde_bytes")] Vec<u8>),
+    Mixed {
+        #[serde(with = "serde_bytes")]
+        meta: Vec<u8>,
+        #[serde(with = "serde_bytes")]
+        binary: Vec<u8>,
+    },
     Removed(String),
+    BlobRef {
+        hash: [u8; 32],
+        size: u64,
+        mime: String,
+    },
 }
 
 impl RhexData {
@@ -27,6 +37,9 @@ impl RhexData {
             }
             RhexData::Removed(s) => {
                 format!("Removed (Reason: {})", s)
+            }
+            RhexData::BlobRef { hash, size, mime } => {
+                format!("BlobRef (hash: {}, size: {} B, mime: {})", URL_SAFE_NO_PAD.encode(hash), size, mime)
             }
         }
     }
@@ -64,6 +77,16 @@ impl RhexData {
             RhexData::Mixed { meta: _, binary: _ } => "mixed".to_string(),
             RhexData::Json(_) => "json".to_string(),
             RhexData::Removed(_) => "removed".to_string(),
+            RhexData::BlobRef { .. } => "blob_ref".to_string(),
         })
+    }
+
+    pub fn is_control_rt(rt: &str) -> bool {
+        rt.starts_with("lattice:")
+            || rt.starts_with("scope:")
+            || rt.starts_with("policy:")
+            || rt.starts_with("key:")
+            || rt.starts_with("usher:")
+            || rt.starts_with("alias:")
     }
 }

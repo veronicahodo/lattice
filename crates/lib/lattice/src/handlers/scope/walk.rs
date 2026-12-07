@@ -18,7 +18,19 @@ use crate::{Lattice, handlers::scope::verify};
 pub fn walk_scope_create(rhex_data: &RhexData, lattice: &mut Lattice) -> Result<()> {
     let scope_create = verify::verify_scope_create(rhex_data)?;
 
-    let new_scope = Scope::new(&scope_create.scope, &scope_create.creator)?;
+    let first_usher = scope_create.ushers.first().ok_or_else(|| anyhow::anyhow!("scope:create requires at least one usher"))?;
+    let mut new_scope = Scope::new_with_sigil(&scope_create.scope, scope_create.creator, first_usher)?;
+    let actors = new_scope.ushers.entry(UsherRole::Actor).or_default();
+    for usher in &scope_create.ushers {
+        actors.entry(*usher).or_insert_with(|| {
+            vec![UsherStatus {
+                issued: 0,
+                eff: 0,
+                exp: 1_000_000_000_000_000,
+                by: scope_create.creator,
+            }]
+        });
+    }
     lattice.add_scope(&new_scope);
 
     Ok(())
@@ -41,7 +53,7 @@ pub fn walk_scope_update(rhex: &Rhex, scope_path: &String, lattice: &mut Lattice
         // See... I don't know how to feel about this here.
         // This gets executed if we have a `scope:update` but not
         // come across a `scope:create` for that scope.
-        let new_scope = Scope::new(&scope_update.subscope, &rhex.intent.author)?;
+        let new_scope = Scope::new_with_sigil(&scope_update.subscope, rhex.intent.author, &rhex.intent.usher)?;
         lattice.add_scope(&new_scope);
         lattice.scopes.get_mut(&scope_update.subscope).unwrap()
     } else {

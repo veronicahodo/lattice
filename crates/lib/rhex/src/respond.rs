@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use crate::{Rhex, data::RhexData};
+use crate::{Rhex, data::RhexData, signature::sigil_bytes_for_pk};
 
 impl Rhex {
     pub fn reply_to(
@@ -11,8 +11,8 @@ impl Rhex {
     ) -> Result<Self> {
         let mut out = Rhex::new();
         out.intent.scope = rhex.intent.scope.clone();
-        out.intent.author = rhex.intent.usher;
-        out.intent.usher = rhex.intent.author;
+        out.intent.author = sigil_bytes_for_pk(rhex.intent.usher.as_bytes());
+        out.intent.usher = rhex.intent.usher;
         out.intent.rt = rt.clone();
         out.intent.schema = schema.clone();
         (out.intent.data_hash, out.data) = match data {

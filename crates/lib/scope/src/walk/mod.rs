@@ -38,13 +38,14 @@ impl Scope {
         } else {
             ("creator".to_string(), RtPolicySet::default_scope_policy())
         };
+        let init_sigil = rhex::signature::sigil_bytes_for_pk(init_key.as_bytes());
         let membership = Membership {
             issued: 0,
             eff: 0,
             exp: 1_000_000_000_000_000,
-            by: init_key,
+            by: init_sigil,
         };
-        scope.add_membership(group, vec![init_key], membership)?;
+        scope.add_membership(group, vec![init_sigil], membership)?;
 
         // FIXME: Well, this isn't right. The only policy that should
         // ever be 0 is the faux one created by `lattice:genesis`
@@ -62,7 +63,7 @@ impl Scope {
             println!("Checking initial author...");
         }
         let first_author = rhex[0].intent.author;
-        if init_key != first_author {
+        if init_sigil != first_author && init_sigil != rhex::signature::sigil_bytes_for_pk(&first_author) {
             bail!("Chain doesn't start with the specified author");
         }
 

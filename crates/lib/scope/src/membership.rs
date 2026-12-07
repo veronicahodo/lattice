@@ -1,5 +1,4 @@
 use anyhow::Result;
-use iroh::PublicKey;
 use serde::{Deserialize, Serialize};
 
 use crate::Scope;
@@ -9,7 +8,7 @@ pub struct Membership {
     pub issued: u64,
     pub eff: u64,
     pub exp: u64,
-    pub by: PublicKey,
+    pub by: [u8; 10],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +16,7 @@ pub enum MemberAccess {
     Valid,
     MembershipExpired(Membership),
     FutureMembership(Membership),
-    NoEntry(PublicKey, String),
+    NoEntry([u8; 10], String),
 }
 
 impl Scope {
@@ -26,7 +25,7 @@ impl Scope {
     /// this is just a lot of work to keep the most current
     /// access rights.
     ///
-    pub fn membership_status(&self, key: PublicKey, group: &String, time: u64) -> MemberAccess {
+    pub fn membership_status(&self, key: [u8; 10], group: &String, time: u64) -> MemberAccess {
         let group_map = self.memberships.get(&(key, group.clone()));
         if group_map.is_none() {
             return MemberAccess::NoEntry(key, group.to_string());
@@ -52,12 +51,10 @@ impl Scope {
     pub fn add_membership(
         &mut self,
         group: String,
-        keys: Vec<PublicKey>,
+        keys: Vec<[u8; 10]>,
         membership: Membership,
     ) -> Result<()> {
-        println!("Keys: {:?}", keys);
         for key in keys {
-            println!("Adding key {}...", key);
             self.memberships
                 .insert((key, group.clone()), vec![membership.clone()]);
         }
@@ -69,9 +66,9 @@ impl Scope {
     ///
     pub fn remove_membership(
         &mut self,
-        keys: &Vec<PublicKey>,
+        keys: &Vec<[u8; 10]>,
         groups: &Vec<String>,
-        by: &PublicKey,
+        by: &[u8; 10],
     ) -> Result<()> {
         let tombstone = Membership {
             issued: 0,
@@ -93,7 +90,7 @@ impl Scope {
     ///
     /// I feel like this could probably be optimized...?
     ///
-    pub fn member_of_at(&self, key: &PublicKey, time: &u64) -> Result<Vec<String>> {
+    pub fn member_of_at(&self, key: &[u8; 10], time: &u64) -> Result<Vec<String>> {
         let mut output = Vec::new();
         for ((map_key, group), memberships) in &self.memberships {
             if key == map_key {

@@ -18,7 +18,7 @@ impl Rhex {
             "" => "(root)".to_string(),
             _ => self.intent.scope.clone(),
         };
-        let author = URL_SAFE_NO_PAD.encode(self.intent.author);
+        let author = crate::signature::format_sigil(&self.intent.author);
         let usher = URL_SAFE_NO_PAD.encode(self.intent.usher);
         let schema = match &self.intent.schema {
             Some(schema) => schema,
