@@ -6,8 +6,8 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use blobstore::{BlobStore, ScopeTier};
-use comms::{
+use lattice::blobstore::{BlobStore, ScopeTier};
+use lattice::comms::{
     BLOB_PROTOCOL,
     blob::{BlobStreamReply, BlobStreamRequest, read_cbor_frame, write_cbor_frame},
 };

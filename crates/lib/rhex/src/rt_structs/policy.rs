@@ -168,14 +168,16 @@ impl RtPolicySet {
     }
 
     pub const DEFAULT_REQUEST_DELAY: u64 = 10_000;
-    pub const BUILT_IN_QUERY_RTS: [&'static str; 7] = [
+    pub const BUILT_IN_QUERY_RTS: [&'static str; 9] = [
         "query:rhex",
         "query:data",
         "query:policy",
         "query:head",
+        "query:heads",
         "query:lineage",
-        "query:blob_token",
+        "query:blob.token",
         "query:blob",
+        "swarm:node.status",
     ];
 
     pub fn is_predetermined_query(rt: &str) -> bool {
@@ -201,7 +203,7 @@ impl RtPolicySet {
     }
 
     pub fn get_k(&self, rt: &String, groups: &Vec<String>) -> Result<u16> {
-        if rt.starts_with("query:") {
+        if rt.starts_with("query:") || rt == "swarm:node.status" {
             if !Self::is_predetermined_query(rt) {
                 bail!("Unknown query type: {rt}");
             }
@@ -226,7 +228,7 @@ impl RtPolicySet {
     /// Gets the `o` value from the rules
     ///
     pub fn get_o(&self, rt: &String, groups: &Vec<String>) -> Result<u16> {
-        if rt.starts_with("query:") {
+        if rt.starts_with("query:") || rt == "swarm:node.status" {
             if !Self::is_predetermined_query(rt) {
                 bail!("Unknown query type: {rt}");
             }
@@ -247,7 +249,7 @@ impl RtPolicySet {
     }
 
     pub fn get_window(&self, rt: &String, groups: &Vec<String>) -> anyhow::Result<u64> {
-        if rt.starts_with("query:") {
+        if rt.starts_with("query:") || rt == "swarm:node.status" {
             if !Self::is_predetermined_query(rt) {
                 bail!("Unknown query type: {rt}");
             }
@@ -271,7 +273,7 @@ impl RtPolicySet {
     }
 
     pub fn get_delay(&self, rt: &String, groups: &Vec<String>) -> anyhow::Result<u64> {
-        if rt.starts_with("query:") {
+        if rt.starts_with("query:") || rt == "swarm:node.status" {
             if !Self::is_predetermined_query(rt) {
                 bail!("Unknown query type: {rt}");
             }
@@ -313,7 +315,7 @@ impl RtPolicySet {
     /// like request:*.
     ///
     pub fn can_submit(&self, rt: &str, groups: &Vec<String>) -> bool {
-        if rt.starts_with("query:") {
+        if rt.starts_with("query:") || rt == "swarm:node.status" {
             if !Self::is_predetermined_query(rt) {
                 return false;
             }

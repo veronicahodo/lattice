@@ -39,7 +39,6 @@ pub mod respond;
 pub mod rt_structs;
 pub mod signature;
 pub mod validate;
-pub mod web;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Rhex {

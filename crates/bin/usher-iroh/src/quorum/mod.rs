@@ -1,5 +1,5 @@
 use anyhow::Result;
-use comms::chatter::{ChatterResponse, ChatterResponseType};
+use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
 use iroh::PublicKey;
 use key::enclave::Enclave;
 use lattice::{
@@ -86,9 +86,11 @@ pub fn sign_as_quorum(
         version: 0,
         response: ChatterResponseType::QuorumSignResponse {
             sig_hash,
-            sig: RhexSignature::from_agile_sigil(
+            sig: crate::usher::sign::make_agile_sig(
+                Some(scope),
+                &rhex.intent.rt,
                 is_pq,
-                &pk_bytes,
+                pk_bytes,
                 sig_bytes,
                 RhexSignatureType::Quorum(time),
             ),

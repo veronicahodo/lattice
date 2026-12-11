@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use iam::IAm;
+use lattice::iam::IAm;
 use key::enclave::Enclave;
 use lattice::Lattice;
 use transform::registry::TransformRegistry;
@@ -13,6 +13,32 @@ use crate::{log, server};
 ///
 /// This loads a resource from file, creating it if necessary
 ///
+pub fn ensure_node_dirs(config: &UsherIrohConfig) -> Result<()> {
+    for dir in [
+        &config.root,
+        &config.enclave,
+        &config.scopes,
+        &config.trans_store,
+        &config.bootstrap,
+    ] {
+        if !dir.trim().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+    }
+    for file_path in [
+        &config.i_am,
+        &config.usher_map,
+        &config.trans_registry,
+    ] {
+        if let Some(parent) = Path::new(file_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn init_resource<T, FInit, FLoad>(
     path: &str,
     label: &str,
@@ -25,6 +51,9 @@ where
     FLoad: FnOnce() -> Result<T>,
 {
     if !Path::new(path).exists() {
+        if let Some(parent) = Path::new(path).parent() && !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
         log::debug(verbose, "init", format!("{label} missing, initializing"));
         rebuild_fn()?;
     }

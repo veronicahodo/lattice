@@ -1,16 +1,28 @@
-use anyhow::Result;
-use comms::chatter::{ChatterRequest, ChatterRequestType};
+use anyhow::{Result, bail};
+use lattice::comms::chatter::{ChatterRequest, ChatterRequestType};
 use iroh::endpoint::{RecvStream, SendStream};
 
 use crate::{config::UsherIrohConfig, log, process, server::appstate::AppState};
+
+/// Maximum number of `ChatterRequest` items allowed in a single RPC batch.
+pub const MAX_RPC_BATCH: usize = 64;
 
 pub async fn process_stream(
     remote_pk: iroh::PublicKey,
     send: &mut SendStream,
     recv: &mut RecvStream,
-    appstate: &mut AppState,
+    appstate: &AppState,
     config: &UsherIrohConfig,
 ) -> Result<()> {
+    let now_gt = time::get_current_time();
+    if let Some(reason) = appstate
+        .access_list
+        .read()
+        .await
+        .is_blocked_endpoint(&remote_pk, now_gt)
+    {
+        anyhow::bail!("Blocked endpoint {}: {reason}", log::short_key(&remote_pk));
+    }
     let max_size = config.max_rpc_bytes;
 
     // Read all incoming bytes until the client calls finish(), bounded by size and timeout
@@ -22,6 +34,14 @@ pub async fn process_stream(
     .map_err(|_| anyhow::anyhow!("RPC stream read timed out"))??;
 
     let requests: Vec<ChatterRequest> = cbor2::from_slice(&buffer)?;
+    if requests.len() > MAX_RPC_BATCH {
+        bail!(
+            "RPC batch size {} exceeds limit {}",
+            requests.len(),
+            MAX_RPC_BATCH
+        );
+    }
+
     let summary: Vec<String> = requests
         .iter()
         .map(|r| match &r.request {
@@ -29,7 +49,9 @@ pub async fn process_stream(
             ChatterRequestType::UsherSign { intent, .. } => format!("usher({})", intent.rt),
             ChatterRequestType::QuorumSign { intent, .. } => format!("quorum({})", intent.rt),
             ChatterRequestType::ObserverSign(_) => "observer".to_string(),
-            ChatterRequestType::Submit(rhex) => format!("submit({}:{})", log::scope_label(&rhex.intent.scope), rhex.intent.rt),
+            ChatterRequestType::Submit(rhex) => {
+                format!("submit({}:{})", log::scope_label(&rhex.intent.scope), rhex.intent.rt)
+            }
         })
         .collect();
     log::info("rpc", format!("{} req [{}]", requests.len(), summary.join(", ")));

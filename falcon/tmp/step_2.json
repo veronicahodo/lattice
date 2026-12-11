@@ -1,0 +1,21 @@
+{
+  "desc": "Root 5-Key Policy",
+  "eff": 0,
+  "exp": 1000000000000000,
+  "issued": 0,
+  "tags": ["bootstrap"],
+  "rules": [
+    {
+      "rt": ["scope:request","scope:create","key:*","usher:*","policy:set","value:set","alias:set","lens:default","record:data"],
+      "append": ["world_line_zero","creator","authors"],
+      "quorum": ["world_line_zero","creator","authors"],
+      "k": 1, "o": 1, "delay": 0, "window": 25000
+    },
+    {
+      "rt": ["query:*"],
+      "append": ["world_line_zero","creator","authors"],
+      "quorum": ["world_line_zero","creator","authors"],
+      "k": 1, "o": 1, "delay": 0, "window": 25000
+    }
+  ]
+}

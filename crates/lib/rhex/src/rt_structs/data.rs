@@ -1,5 +1,4 @@
 use anyhow::{Result, bail};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::PublicKey;
 use key::{
     crypto::{
@@ -9,11 +8,10 @@ use key::{
     enclave::Enclave,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
     data::RhexData,
-    web::{FromWeb, ToWeb, WebField, WebFieldKind, WebFormItem, WebPanel, WebTone, WebWidget, WebWidth},
 };
 
 /// Payload representation for `record:data` records, supporting both plaintext
@@ -138,123 +136,3 @@ impl RtRecordData {
     }
 }
 
-impl ToWeb for RtRecordData {
-    fn to_web_form(&self) -> Vec<WebFormItem> {
-        match self {
-            Self::Plain {
-                content_type,
-                payload,
-            } => vec![WebFormItem::Panel(
-                WebPanel::new(
-                    "Record Data (Plaintext)",
-                    vec![
-                        WebFormItem::Field(
-                            WebField::new(
-                                "content_type",
-                                "Content Type",
-                                WebFieldKind::Text,
-                                json!(content_type),
-                            )
-                            .with_width(WebWidth::Half)
-                            .read_only(true),
-                        ),
-                        WebFormItem::Field(
-                            WebField::new("encrypted", "Encrypted", WebFieldKind::Boolean, json!(false))
-                                .with_widget(WebWidget::Toggle)
-                                .with_width(WebWidth::Half)
-                                .read_only(true),
-                        ),
-                        WebFormItem::Field(
-                            WebField::new("payload", "Payload (JSON)", WebFieldKind::Json, payload.clone())
-                                .with_width(WebWidth::Full),
-                        ),
-                    ],
-                )
-                .with_icon("file_text"),
-            )],
-            Self::Encrypted { envelope } => vec![WebFormItem::Panel(
-                WebPanel::new(
-                    "Record Data (Encrypted)",
-                    vec![
-                        WebFormItem::Field(
-                            WebField::new("algo", "Algorithm", WebFieldKind::Text, json!(envelope.algo))
-                                .with_width(WebWidth::Half)
-                                .read_only(true),
-                        ),
-                        WebFormItem::Field(
-                            WebField::new("key_id", "Key ID", WebFieldKind::Pubkey, json!(envelope.key_id))
-                                .with_widget(WebWidget::KeyPicker)
-                                .with_width(WebWidth::Half)
-                                .read_only(true),
-                        ),
-                        WebFormItem::Field(
-                            WebField::new("scope", "Bound Scope", WebFieldKind::Text, json!(envelope.scope))
-                                .with_width(WebWidth::Half)
-                                .read_only(true),
-                        ),
-                        WebFormItem::Field(
-                            WebField::new(
-                                "ciphertext_b64",
-                                "Ciphertext (base64url)",
-                                WebFieldKind::Text,
-                                json!(URL_SAFE_NO_PAD.encode(&envelope.ciphertext)),
-                            )
-                            .with_widget(WebWidget::Textarea)
-                            .with_width(WebWidth::Full)
-                            .read_only(true),
-                        ),
-                    ],
-                )
-                .with_icon("lock")
-                .with_tone(WebTone::Warn),
-            )],
-        }
-    }
-
-    fn empty_web_form() -> Vec<WebFormItem> {
-        vec![WebFormItem::Panel(
-            WebPanel::new(
-                "Record Data",
-                vec![
-                    WebFormItem::Field(
-                        WebField::new(
-                            "content_type",
-                            "Content Type",
-                            WebFieldKind::Text,
-                            json!("application/json"),
-                        )
-                        .with_width(WebWidth::Half),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("encrypt", "Encrypt with Scope Key", WebFieldKind::Boolean, json!(true))
-                            .with_widget(WebWidget::Toggle)
-                            .with_width(WebWidth::Half),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("payload", "Payload (JSON)", WebFieldKind::Json, json!({}))
-                            .with_width(WebWidth::Full),
-                    ),
-                ],
-            )
-            .with_icon("lock"),
-        )]
-    }
-}
-
-impl FromWeb for RtRecordData {
-    fn from_web(val: &Value) -> Result<Self> {
-        if val.get("mode").is_some() {
-            return Ok(serde_json::from_value(val.clone())?);
-        }
-        let content_type = val
-            .get("content_type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("application/json")
-            .to_string();
-        let payload = val.get("payload").cloned().unwrap_or_else(|| json!({}));
-        Ok(Self::Plain {
-            content_type,
-            payload,
-        })
-    }
-}

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::{
+use lattice::comms::{
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType},
     submit::{PeerClient, finalize_rhex},
 };
@@ -123,17 +123,18 @@ fn write_node_config(
 
 fn import_or_generate_key(keys_dir: &str, name: &str, key_file: Option<&str>) -> Result<Key> {
     if let Some(kf) = key_file.map(str::trim).filter(|s| !s.is_empty()) {
-        let raw = fs::read(kf)?;
+        let raw = fs::read(kf)
+            .map_err(|e| anyhow::anyhow!("Failed to read --key-file '{kf}': {e}"))?;
         let mut k = Key::from_slice(&raw)?;
         k.ensure_falcon512();
-        let pk = k.pk.ok_or_else(|| anyhow::anyhow!("Imported key missing public key"))?;
-        fs::write(format!("{keys_dir}{}.key", hex::encode(pk.as_bytes())), k.to_vec()?)?;
+        let fname = Enclave::sigil_filename(&k.sigil_bytes());
+        fs::write(format!("{keys_dir}{fname}"), k.to_vec()?)?;
         log::ok("key", format!("imported key 💠{} from {kf}", k.to_sigid_id()));
         return Ok(k);
     }
     let k = Key::generate(Some(name.to_string()), None, None);
-    let pk = k.pk.unwrap();
-    fs::write(format!("{keys_dir}{}.key", hex::encode(pk.as_bytes())), k.to_vec()?)?;
+    let fname = Enclave::sigil_filename(&k.sigil_bytes());
+    fs::write(format!("{keys_dir}{fname}"), k.to_vec()?)?;
     Ok(k)
 }
 
@@ -142,19 +143,33 @@ async fn is_node_already_enrolled(
     addr: PublicKey,
     enc: &Enclave,
     sigil: [u8; 10],
+    swarm_scope: &str,
     node_id_b64: &str,
 ) -> bool {
+    let req_struct = RtRequestRhex {
+        identifiers: vec![],
+        include_data: Some(true),
+        max_inline_bytes: None,
+    };
+    let Ok(q_vec) = req_struct.to_vec() else {
+        return false;
+    };
+    let q_data = RhexData::Binary(q_vec);
+    let Ok(q_bytes) = q_data.to_vec() else {
+        return false;
+    };
     let mut intent = RhexIntent::new();
-    intent.scope = String::new();
+    intent.scope = swarm_scope.to_string();
     intent.author = sigil;
     intent.usher = addr;
-    intent.rt = "request:swarm_nodes".to_string();
-    let mut rhex = Rhex::build_with(&intent, &None, &vec![], &None);
+    intent.rt = "query:rhex".to_string();
+    intent.data_hash = Some(q_data.get_data_hash());
+    let mut rhex = Rhex::build_with(&intent, &None, &vec![], &Some(q_bytes));
     let h = rhex.get_hash(RhexSignatureType::Author);
     let Ok((pq, pk, sig)) = enc.sign_agile_sigil(&sigil, &h) else {
         return false;
     };
-    rhex.sigs.push(RhexSignature::from_agile_sigil(pq, &pk, sig, RhexSignatureType::Author));
+    rhex.sigs.push(RhexSignature::from_agile_inline(pq, pk, sig, RhexSignatureType::Author));
     let Ok(resp) = client
         .send(vec![ChatterRequest {
             version: 0,
@@ -165,12 +180,19 @@ async fn is_node_already_enrolled(
     else {
         return false;
     };
-    if let Some(first) = resp.first()
-        && let Some(reply) = first.payload.first()
-        && let Ok(RhexData::Binary(bytes)) = RhexData::from_slice(&reply.data)
-        && let Ok(nodes) = cbor2::from_slice::<Vec<lattice::rhex::rt_structs::swarm::SwarmPeerEntry>>(&bytes)
-    {
-        return nodes.iter().any(|n| n.approved && n.status.node_id == node_id_b64);
+    if let Some(first) = resp.first() {
+        for r in &first.payload {
+            if (r.intent.rt == "swarm:claim"
+                || (r.intent.rt == "record:data"
+                    && r.intent.schema.as_deref() == Some("lattice://schema.swarm.join_claim/@0")))
+                && let Ok(rd) = RhexData::from_slice(&r.data)
+                && let Ok(RtRecordData::Plain { payload, .. }) = RtRecordData::from_rhex_data(&rd)
+                && let Ok(claim) = serde_json::from_value::<SwarmJoinClaim>(payload)
+                && claim.node_id == node_id_b64
+            {
+                return true;
+            }
+        }
     }
     false
 }
@@ -355,21 +377,40 @@ pub fn run_init(dir: String, name: String, key_file: Option<String>) -> Result<(
         tags: vec![],
         rules: vec![
             Rule {
-                rt: vec!["value:set", "alias:set", "lens:default", "record:data", "key:*", "usher:*", "policy:set"]
-                    .into_iter()
-                    .map(String::from)
-                    .collect(),
-                append: vec!["creator", "authors"].into_iter().map(String::from).collect(),
-                quorum: vec!["creator", "authors"].into_iter().map(String::from).collect(),
+                rt: vec![
+                    "swarm:init",
+                    "swarm:remove",
+                    "record:data",
+                    "value:set",
+                    "alias:set",
+                    "lens:default",
+                    "key:*",
+                    "usher:*",
+                    "policy:set",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                append: vec!["creator", "swarm_admins"].into_iter().map(String::from).collect(),
+                quorum: vec!["creator", "swarm_admins"].into_iter().map(String::from).collect(),
                 k: 1,
                 o: 1,
                 delay: 0,
                 window: 25_000,
             },
             Rule {
-                rt: vec!["query:*".to_string()],
+                rt: vec!["swarm:claim".to_string(), "swarm:join".to_string()],
                 append: vec!["*".to_string()],
-                quorum: vec!["creator", "authors"].into_iter().map(String::from).collect(),
+                quorum: vec!["creator", "swarm_admins"].into_iter().map(String::from).collect(),
+                k: 1,
+                o: 1,
+                delay: 0,
+                window: 25_000,
+            },
+            Rule {
+                rt: vec!["query:*".to_string(), "swarm:node.status".to_string()],
+                append: vec!["*".to_string()],
+                quorum: vec!["creator", "swarm_admins"].into_iter().map(String::from).collect(),
                 k: 1,
                 o: 1,
                 delay: 0,
@@ -392,7 +433,7 @@ pub fn run_init(dir: String, name: String, key_file: Option<String>) -> Result<(
 
     let sw_kg_data = RhexData::Binary(
         RtKeyGrant {
-            groups: vec!["creator".into(), "authors".into()],
+            groups: vec!["creator".into(), "swarm_admins".into()],
             keys: vec![sigil],
             pq_keys: vec![(sigil, pq_pk.clone())],
             eff: 0,
@@ -423,6 +464,29 @@ pub fn run_init(dir: String, name: String, key_file: Option<String>) -> Result<(
     let mut su_rhex = Rhex::build_with(&su_int, &None, &vec![], &Some(sw_ua_data.to_vec()?));
     sign_self_record(&mut su_rhex, &enc, sigil, pk, 9, false)?;
     write_rhex_to_scope(&scopes_dir, "swarm", &su_rhex)?;
+    sw_prev = su_rhex.curr;
+
+    let init_payload = serde_json::json!({
+        "kind": "swarm:init",
+        "swarm_scope": "swarm",
+        "node_id": URL_SAFE_NO_PAD.encode(pk.as_bytes()),
+        "sigil": format!("💠{sigil_str}"),
+        "creator_sigil": format!("💠{sigil_str}"),
+        "role": "usher",
+        "created_at_ms": now_ms,
+    });
+    let si_data = RhexData::Json(serde_json::to_vec(&init_payload)?);
+    let mut si_int = RhexIntent::new();
+    si_int.prev = sw_prev;
+    si_int.scope = "swarm".to_string();
+    si_int.author = sigil;
+    si_int.usher = pk;
+    si_int.rt = "swarm:init".to_string();
+    si_int.schema = Some("lattice://schema.swarm.init/@0".to_string());
+    si_int.data_hash = Some(si_data.get_data_hash());
+    let mut si_rhex = Rhex::build_with(&si_int, &None, &vec![], &Some(si_data.to_vec()?));
+    sign_self_record(&mut si_rhex, &enc, sigil, pk, 10, false)?;
+    write_rhex_to_scope(&scopes_dir, "swarm", &si_rhex)?;
 
     let cfg_path = write_node_config(base, sigil, None, None, StorageShareConfig::default())?;
     log::ok("init", format!("initialized node 💠{sigil_str} ({})", URL_SAFE_NO_PAD.encode(pk.as_bytes())));
@@ -609,7 +673,7 @@ pub async fn run_join(uri: String, usher: Option<String>, key_b64: Option<String
     let sigil_str = Key::format_sigil_10(&sigil);
 
     let client = PeerClient::bind_default().await?;
-    if is_node_already_enrolled(&client, addr, &enc, sigil, &node_id_b64).await {
+    if is_node_already_enrolled(&client, addr, &enc, sigil, &ticket_scope, &node_id_b64).await {
         client.close().await;
         log::ok("join", format!("key 💠{sigil_str} already enrolled in swarm; skipping challenge"));
         let share = StorageShareConfig {
@@ -673,12 +737,9 @@ pub async fn run_join(uri: String, usher: Option<String>, key_b64: Option<String
             .first()
             .and_then(|r| r.payload.first())
             .ok_or_else(|| anyhow::anyhow!("Invite R⬢ not found on usher"))?;
-        let RhexData::Json(jbytes) = RhexData::from_slice(&invite_rhex.data)
-            .map_err(|e| anyhow::anyhow!("Invalid invite RhexData: {e}"))?
-        else {
-            bail!("Expected Json RhexData in invite record");
-        };
-        let rec: RtRecordData = serde_json::from_slice(&jbytes)?;
+        let rd = RhexData::from_slice(&invite_rhex.data)
+            .map_err(|e| anyhow::anyhow!("Invalid invite RhexData: {e}"))?;
+        let rec = RtRecordData::from_rhex_data(&rd)?;
         let dec = rec.decrypt_json(&invite_secret, Some(ticket_scope.as_str()))?;
         let invite: SwarmInvitePayload = serde_json::from_value(dec)?;
         let now = now_unix_ms();
@@ -725,12 +786,6 @@ pub async fn run_join(uri: String, usher: Option<String>, key_b64: Option<String
             invite_id_hex: invite.invite_id_hex.clone(),
             invite_secret_b64: URL_SAFE_NO_PAD.encode(invite_secret),
             proof_hex: hex::encode(compute_join_proof(&invite_secret, &node_id_b64)),
-            medium: if medium == "ram" {
-                StorageMedium::Ram
-            } else {
-                StorageMedium::Disk
-            },
-            allocation: ShareAllocation::Percent { percent },
             claimed_at_ms: now,
         };
         let claim_data = RtRecordData::plain_json(serde_json::to_value(&claim)?).to_rhex_data()?;
@@ -739,7 +794,7 @@ pub async fn run_join(uri: String, usher: Option<String>, key_b64: Option<String
         c_int.scope = invite.swarm_scope.clone();
         c_int.author = sigil;
         c_int.usher = addr;
-        c_int.rt = "record:data".to_string();
+        c_int.rt = "swarm:claim".to_string();
         c_int.schema = Some("lattice://schema.swarm.join_claim/@0".to_string());
         c_int.data_hash = Some(claim_data.get_data_hash());
         let mut c_rhex = Rhex::build_with(&c_int, &None, &vec![], &Some(claim_data.to_vec()?));

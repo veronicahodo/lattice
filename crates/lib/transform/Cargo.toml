@@ -1,14 +1,21 @@
 [package]
-name = "transform"
+name = "cryptophysics-transform"
 version = "0.1.0"
 edition = "2024"
+description = "WASM-safe transform SDK and host execution runtime for Cryptophysics Lattice"
+
+[features]
+default = ["host"]
+host = ["dep:wasmtime", "dep:zstd", "dep:key"]
 
 [dependencies]
-rhex = { path = "../rhex" }
+rhex = { package = "cryptophysics-rhex", path = "../rhex" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-libloading = { workspace = true }
 anyhow = { workspace = true }
 blake3 = { workspace = true }
 hex = { workspace = true }
 cbor2 = { workspace = true }
+wasmtime = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
+key = { package = "cryptophysics-key", path = "../key", optional = true }

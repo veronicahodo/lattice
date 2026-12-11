@@ -1,5 +1,5 @@
 use anyhow::Result;
-use scope::rhex::rt_structs::scope::{RtScopeCreate, RtScopeRequest, RtScopeUpdate};
+use crate::scope::rhex::rt_structs::scope::{RtScopeCreate, RtScopeRequest, RtScopeUpdate};
 
 pub fn action_scope_create(scope_create: &RtScopeCreate, path: &String) -> Result<()> {
     let path = format!("{}{}/", path, scope_create.scope);

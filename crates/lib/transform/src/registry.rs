@@ -1,11 +1,13 @@
 use std::{collections::HashMap, fs, path::PathBuf};
 
 use anyhow::Result;
-use libloading::{Library, Symbol};
+use wasmtime::{Config as WasmConfig, Engine, Module};
 
 use crate::{
-    context::{TransformContext, TransformHostBuffers}, descriptor::{DescriptorAction, TransformDescriptor},
-    entry::TranformEntry, loaded::LoadedTransform, package::TransformPackage,
+    descriptor::{DescriptorAction, TransformDescriptor},
+    entry::TransformExecConfig,
+    loaded::LoadedTransform,
+    package::TransformPackage,
 };
 
 pub type Registry = HashMap<[u8; 32], LoadedTransform>;
@@ -14,13 +16,20 @@ pub type Mountings = HashMap<String, MountingPoint>;
 pub type Triggers = HashMap<DescriptorAction, Mountings>;
 
 pub struct TransformRegistry {
+    pub engine: Engine,
+    pub exec_config: TransformExecConfig,
     pub registry: Registry,
     pub triggers: Triggers,
 }
 
 impl TransformRegistry {
     pub fn new() -> Self {
+        let mut wasm_cfg = WasmConfig::new();
+        wasm_cfg.consume_fuel(true);
+        let engine = Engine::new(&wasm_cfg).expect("valid wasmtime Engine config");
         Self {
+            engine,
+            exec_config: TransformExecConfig::default(),
             registry: HashMap::new(),
             triggers: HashMap::new(),
         }
@@ -33,8 +42,9 @@ impl TransformRegistry {
         Ok(())
     }
 
-    /// Verifies `blake3(binary) == expected_hash`, caches the platform native library
-    /// (`DLL_EXTENSION`), loads `RHEX_TRANSFORM`, and mounts `descriptor` at `mount`.
+    /// Verifies `blake3(binary) == expected_hash`, caches the `.wasm` module under
+    /// `./trans_cache/<hex>.wasm`, compiles it with `wasmtime::Module::from_binary`,
+    /// and mounts `descriptor` at `mount`.
     pub fn add_transform_with_binary(
         &mut self,
         descriptor: TransformDescriptor,
@@ -52,39 +62,35 @@ impl TransformRegistry {
             return Ok(hash_bytes);
         }
 
-        let ext = std::env::consts::DLL_EXTENSION;
-        let cache_path =
-            PathBuf::from(format!("./trans_cache/{}.{ext}", hex::encode(hash_bytes)).as_str());
+        let cache_path = PathBuf::from(format!("./trans_cache/{}.wasm", hex::encode(hash_bytes)));
         if !cache_path.exists() {
             fs::create_dir_all("./trans_cache/")?;
             fs::write(&cache_path, binary)?;
         }
 
-        let lib = unsafe { Library::new(&cache_path) }?;
-        let symbol: Symbol<*const TranformEntry> = unsafe { lib.get(b"RHEX_TRANSFORM")? };
-        let entry_ref: &'static TranformEntry = unsafe { &**symbol };
+        let module = Module::from_binary(&self.engine, binary)
+            .map_err(|e| anyhow::anyhow!("Failed to compile Wasm transform module: {e:#}"))?;
 
         self.registry.insert(
             hash_bytes,
             LoadedTransform {
                 descriptor: descriptor.clone(),
-                entry: entry_ref,
-                library: lib,
+                module,
             },
         );
         self.mount(&mount.to_string(), descriptor)?;
         Ok(hash_bytes)
     }
 
-    /// Verifies `pkg.descriptor.hash == blake3(pkg.binary)`, caches the native library,
-    /// loads `RHEX_TRANSFORM`, and mounts it at `mount`.
+    /// Verifies `pkg.descriptor.hash == blake3(pkg.binary)`, caches & compiles the Wasm
+    /// module, and mounts it at `mount`.
     pub fn add_transform_from_package(
         &mut self,
         pkg: TransformPackage,
         mount: &str,
     ) -> Result<[u8; 32]> {
         if pkg.binary.is_empty() {
-            anyhow::bail!("TransformPackage has no inline binary; resolve platform target URI first");
+            anyhow::bail!("TransformPackage has no inline binary; resolve target URI first");
         }
         let expected = pkg.descriptor.hash;
         self.add_transform_with_binary(pkg.descriptor, &pkg.binary, expected, mount)
@@ -110,17 +116,22 @@ impl TransformRegistry {
             .collect()
     }
 
-    /// Executes a single transform with `input` already CBOR-encoded.
-    pub fn run(&self, hash: &[u8; 32], input: &[u8]) -> Result<Vec<u8>> {
+    /// Executes a single transform with `input` already CBOR-encoded, returning
+    /// `(exit_code, optional_output_cbor)`.
+    pub fn execute(&self, hash: &[u8; 32], input: &[u8]) -> Result<(i32, Option<Vec<u8>>)> {
         let transform = self
             .registry
             .get(hash)
             .ok_or_else(|| anyhow::anyhow!("Transform not found"))?;
-        let entry = transform.entry;
-        let mut host = TransformHostBuffers::default();
-        let mut ctx = TransformContext::with_host(input, &mut host);
-        let _result = (entry.entry)(&mut ctx);
-        host.output
-            .ok_or_else(|| anyhow::anyhow!("Transform returned no output"))
+        transform.execute(&self.engine, input, &self.exec_config)
+    }
+
+    /// Executes a single transform with `input` already CBOR-encoded, requiring non-empty output.
+    pub fn run(&self, hash: &[u8; 32], input: &[u8]) -> Result<Vec<u8>> {
+        let (code, output) = self.execute(hash, input)?;
+        if code != 0 {
+            anyhow::bail!("Transform exited with non-zero code {code}");
+        }
+        output.ok_or_else(|| anyhow::anyhow!("Transform returned no output"))
     }
 }

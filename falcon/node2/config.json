@@ -1,0 +1,14 @@
+{
+  "config": "./falcon/node2/config.json",
+  "bind": "0.0.0.0",
+  "root": "./falcon/node2",
+  "enclave": "./falcon/keys/",
+  "usher_key": "r00t-087s-brmz-pchz",
+  "i_am": "./falcon/node2/iam.cbor",
+  "scopes": "./falcon/node2/scopes/",
+  "usher_map": "./falcon/node2/ushers.cbor",
+  "trans_registry": "./falcon/node2/trans.cbor",
+  "trans_store": "./falcon/node2/trans/",
+  "bootstrap": "./falcon/node2/bootstrap/",
+  "auto_approve": false
+}

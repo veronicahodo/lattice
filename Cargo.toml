@@ -22,7 +22,6 @@ clap = { version = "4.6.1", features = ["derive"] }
 base64 = { version = "0.22.1" }
 base32 = { version = "0.5.1" }
 hex = { version = "0.4.3" }
-libloading = { version = "0.9.0" }
 iroh = { version = "1.3.0" }
 iroh-blobs = { version = "0.103.1" }
 iroh-gossip = { version = "0.103.0" }
@@ -31,3 +30,5 @@ zeroize = { version = "1.9.1" }
 axum = { version = "0.8.9" }
 tower-http = { version = "0.7.1", features = ["fs"] }
 futures-lite = { version = "2.6.1" }
+wasmtime = { version = "51.0.1" }
+zstd = { version = "0.14.5" }

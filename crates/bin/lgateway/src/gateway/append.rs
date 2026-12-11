@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use axum::{Json, extract::State};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::{
+use lattice::comms::{
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType},
     submit::PeerClient,
 };
@@ -35,10 +35,21 @@ pub async fn post_append(
     Json(payload): Json<PostAppend>,
 ) -> Result<Json<PostAppendResponse>, GatewayError> {
     let mut resolved_input = payload.input.clone();
-    if let Some(sigil) = Key::parse_sigil_10(&resolved_input.usher) {
+    {
         let guard = state.enclave.read().await;
-        if let Some(ep) = guard.sigils.get(&sigil) {
+        if let Some(sigil) = Key::parse_sigil_10(&resolved_input.usher)
+            && let Some(ep) = guard.sigils.get(&sigil)
+        {
             resolved_input.usher = URL_SAFE_NO_PAD.encode(ep.as_bytes());
+        }
+        if resolved_input.author.trim().is_empty() {
+            if let Some(first_sigil) = guard.sigil_ids.first() {
+                resolved_input.author = format!("💠{}", Key::format_sigil_10(first_sigil));
+            }
+        } else if let Ok(pk_bytes) = decode_32(resolved_input.author.trim())
+            && let Some(sigil) = guard.endpoints.get(&pk_bytes)
+        {
+            resolved_input.author = format!("💠{}", Key::format_sigil_10(sigil));
         }
     }
     let mut intent = web_intent_to_rhex(&resolved_input)
@@ -46,8 +57,12 @@ pub async fn post_append(
     let address = PublicKey::from_bytes(intent.usher.as_bytes())
         .map_err(|e| GatewayError::BadRequest(format!("Invalid usher key: {e}")))?;
 
-    // Auto-collect current scope head if `prev` was omitted
-    if intent.prev.is_none() {
+    let is_ephemeral = intent.rt.starts_with("query:")
+        || intent.rt.starts_with("request:")
+        || intent.rt == "swarm:node.status";
+
+    // Auto-collect current scope head if `prev` was omitted (skipped for ephemeral queries/requests)
+    if !is_ephemeral && intent.prev.is_none() {
         intent.prev = fetch_scope_head_bytes(&state, &intent.scope, address).await?;
     }
 
@@ -64,6 +79,11 @@ pub async fn post_append(
                 .ok_or_else(|| GatewayError::BadRequest("Author SigilID not found in Enclave for encryption".into()))?;
             let rec = RtRecordData::encrypt_with_enclave(&inner, &enclave, author_pk, &intent.scope)
                 .map_err(|e| GatewayError::Internal(format!("record:data encrypt failed: {e}")))?;
+            rec.to_rhex_data()
+                .map_err(|e| GatewayError::Internal(format!("record:data serialize failed: {e}")))?
+        } else if intent.rt == "record:data"
+            && let Ok(rec) = serde_json::from_value::<RtRecordData>(json_val.clone())
+        {
             rec.to_rhex_data()
                 .map_err(|e| GatewayError::Internal(format!("record:data serialize failed: {e}")))?
         } else {
@@ -99,6 +119,86 @@ pub async fn post_append(
 
     let mut rhex = Rhex::build_with(&intent, &None, &vec![], &encoded_data_vec);
 
+    if is_ephemeral {
+        sign_rhex_query(&state.enclave, &mut rhex).await?;
+        let submit_req = ChatterRequest {
+            version: state.protocol_version,
+            address,
+            request: ChatterRequestType::Submit(rhex),
+        };
+        let t0 = std::time::Instant::now();
+        let resp = match state.client.send(vec![submit_req]).await {
+            Ok(r) => {
+                state.usher_pool.record_success(&address, t0.elapsed()).await;
+                r
+            }
+            Err(e) => {
+                state.usher_pool.record_failure(&address).await;
+                return Err(GatewayError::Internal(e.to_string()));
+            }
+        };
+        let Some(first) = resp.first() else {
+            return Ok(Json(PostAppendResponse {
+                action: AppendStage::FinalSubmissionSuccessful as u8,
+                status: 2,
+                final_hash: None,
+                payload: None,
+            }));
+        };
+        return match &first.response {
+            ChatterResponseType::Accepted(_) => {
+                if let Some(target_val) = payload
+                    .data_json
+                    .as_ref()
+                    .and_then(|v| v.get("target"))
+                    .and_then(|v| v.as_str())
+                {
+                    let key_norm = target_val.trim().to_ascii_lowercase();
+                    match intent.rt.as_str() {
+                        "request:access.block" => {
+                            state.whitelisted_keys.write().await.remove(&key_norm);
+                            state.blocked_keys.write().await.insert(key_norm);
+                        }
+                        "request:access.unblock" => {
+                            state.blocked_keys.write().await.remove(&key_norm);
+                        }
+                        "request:access.whitelist" => {
+                            state.blocked_keys.write().await.remove(&key_norm);
+                            state.whitelisted_keys.write().await.insert(key_norm);
+                        }
+                        "request:access.unwhitelist" => {
+                            state.whitelisted_keys.write().await.remove(&key_norm);
+                        }
+                        _ => {}
+                    }
+                }
+                let web_payload = first
+                    .payload
+                    .iter()
+                    .map(|r| super::convert::rhex_to_web(r, &state.codecs))
+                    .collect();
+                Ok(Json(PostAppendResponse {
+                    action: AppendStage::FinalSubmissionSuccessful as u8,
+                    status: 0,
+                    final_hash: None,
+                    payload: Some(web_payload),
+                }))
+            }
+            ChatterResponseType::Rejected(_) => Ok(Json(PostAppendResponse {
+                action: AppendStage::FinalSubmissionSuccessful as u8,
+                status: 1,
+                final_hash: None,
+                payload: None,
+            })),
+            _ => Ok(Json(PostAppendResponse {
+                action: AppendStage::FinalSubmissionSuccessful as u8,
+                status: 2,
+                final_hash: None,
+                payload: None,
+            })),
+        };
+    }
+
     // Stage 1: AuthorSign (using local Enclave if key is present; otherwise remote AuthorSign with `token`)
     let has_local_key = {
         let enclave = state.enclave.read().await;
@@ -123,6 +223,8 @@ pub async fn post_append(
         return Ok(Json(PostAppendResponse {
             action: AppendStage::AuthorSigned as u8,
             status: 0,
+            final_hash: None,
+            payload: None,
         }));
     }
 
@@ -134,6 +236,8 @@ pub async fn post_append(
         return Ok(Json(PostAppendResponse {
             action: AppendStage::UsherSigned as u8,
             status: 0,
+            final_hash: None,
+            payload: None,
         }));
     }
 
@@ -203,6 +307,8 @@ pub async fn post_append(
         return Ok(Json(PostAppendResponse {
             action: AppendStage::QuorumAcquiringOrMet as u8,
             status: 0,
+            final_hash: None,
+            payload: None,
         }));
     }
 
@@ -218,17 +324,23 @@ pub async fn post_append(
         .map_err(|e| GatewayError::Internal(e.to_string()))?;
 
     match resp.first().map(|r| &r.response) {
-        Some(ChatterResponseType::Appended { .. }) => Ok(Json(PostAppendResponse {
+        Some(ChatterResponseType::Appended { final_hash, .. }) => Ok(Json(PostAppendResponse {
             action: AppendStage::FinalSubmissionSuccessful as u8,
             status: 0,
+            final_hash: Some(URL_SAFE_NO_PAD.encode(final_hash)),
+            payload: None,
         })),
         Some(ChatterResponseType::Rejected(_)) => Ok(Json(PostAppendResponse {
             action: AppendStage::FinalSubmissionSuccessful as u8,
             status: 1,
+            final_hash: None,
+            payload: None,
         })),
         _ => Ok(Json(PostAppendResponse {
             action: AppendStage::FinalSubmissionSuccessful as u8,
             status: 2,
+            final_hash: None,
+            payload: None,
         })),
     }
 }
@@ -540,7 +652,7 @@ async fn fetch_quorum_and_observer_targets(
 }
 
 pub fn finalize(rhex: &Rhex) -> Result<Rhex> {
-    comms::submit::finalize_rhex(rhex)
+    lattice::comms::submit::finalize_rhex(rhex)
 }
 
 // ============================================================================

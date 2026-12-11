@@ -1,7 +1,8 @@
+use base64::Engine;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use comms::{
+use lattice::comms::{
     COMM_PROTOCOL,
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponse, ChatterResponseType},
 };
@@ -205,7 +206,7 @@ async fn sync_inner(
         }
 
         let blob_job = {
-            if tier != blobstore::ScopeTier::Cache {
+            if tier != lattice::blobstore::ScopeTier::Cache {
                 match RhexData::from_slice(&rhex.data) {
                     Ok(RhexData::BlobRef { hash, size, mime }) => Some(crate::gossip::blob_sync::BlobSyncJob {
                         scope: rhex.intent.scope.clone(),
@@ -471,12 +472,12 @@ async fn resolve_fork(
 
     {
         let lat = appstate.lattice.read().await;
-        let tiers: std::collections::HashMap<String, blobstore::ScopeTier> = lat
+        let tiers: std::collections::HashMap<String, lattice::blobstore::ScopeTier> = lat
             .scopes
             .iter()
             .map(|(n, s)| (n.clone(), scope_tier_for(s, &self_pk, now_gt)))
             .collect();
-        let tier = tiers.get(scope_name).copied().unwrap_or(blobstore::ScopeTier::Cache);
+        let tier = tiers.get(scope_name).copied().unwrap_or(lattice::blobstore::ScopeTier::Cache);
         let _ = appstate
             .blob_store
             .write()
@@ -579,7 +580,7 @@ async fn emit_chain_merge_if_actor(
         let Some(head) = sc.head else {
             return Ok(());
         };
-        let actor = scope_tier_for(sc, self_pk, now_gt) == blobstore::ScopeTier::Actor;
+        let actor = scope_tier_for(sc, self_pk, now_gt) == lattice::blobstore::ScopeTier::Actor;
         (head, actor, sc.archived_forks.contains(&losing_tip))
     };
     if !is_actor || already_archived {
@@ -612,17 +613,39 @@ async fn emit_chain_merge_if_actor(
     if !enclave.keys.contains(self_pk.as_bytes()) {
         return Ok(());
     }
+    let scope_snap = appstate.lattice.read().await.scopes.get(scope_name).cloned();
     let (a_pq, a_pk, a_sig) = enclave.sign_agile(self_pk, &rhex.get_hash(RhexSignatureType::Author))?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(a_pq, &a_pk, a_sig, RhexSignatureType::Author));
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope_snap.as_ref(),
+        &rhex.intent.rt,
+        a_pq,
+        a_pk,
+        a_sig,
+        RhexSignatureType::Author,
+    ));
     let at = time::get_current_time();
     rhex.context = Some(lattice::rhex::context::RhexContext {
         at,
         s: config.build_context_spatial(),
     });
     let (u_pq, u_pk, u_sig) = enclave.sign_agile(self_pk, &rhex.get_hash(RhexSignatureType::Usher))?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(u_pq, &u_pk, u_sig, RhexSignatureType::Usher));
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope_snap.as_ref(),
+        &rhex.intent.rt,
+        u_pq,
+        u_pk,
+        u_sig,
+        RhexSignatureType::Usher,
+    ));
     let (q_pq, q_pk, q_sig) = enclave.sign_agile(self_pk, &rhex.get_hash(RhexSignatureType::Quorum(at)))?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(q_pq, &q_pk, q_sig, RhexSignatureType::Quorum(at)));
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope_snap.as_ref(),
+        &rhex.intent.rt,
+        q_pq,
+        q_pk,
+        q_sig,
+        RhexSignatureType::Quorum(at),
+    ));
     drop(enclave);
     rhex.finalize()?;
 
@@ -638,6 +661,7 @@ async fn emit_chain_merge_if_actor(
         sc.process_scope_changes(&rhex)?;
         sc.head = rhex.curr;
         sc.updated = at;
+        lat.dedupe_scope_keys(scope_name);
     }
     append_disk(&rhex, &config.scopes).await?;
     let _ = gossip.announce_head(&rhex, *self_pk).await;
@@ -733,18 +757,18 @@ async fn send_chatter_quiet(
 }
 
 
-pub fn scope_tier_for(scope: &lattice::scope::Scope, self_pk: &PublicKey, now: u64) -> blobstore::ScopeTier {
+pub fn scope_tier_for(scope: &lattice::scope::Scope, self_pk: &PublicKey, now: u64) -> lattice::blobstore::ScopeTier {
     if scope.is_mirror_only(self_pk, now) {
-        blobstore::ScopeTier::Mirror
+        lattice::blobstore::ScopeTier::Mirror
     } else if scope
         .ushers_at(now)
         .ok()
         .and_then(|m| m.get(&lattice::rhex::rt_structs::usher::UsherRole::Actor).map(|um| um.contains_key(self_pk)))
         .unwrap_or(false)
     {
-        blobstore::ScopeTier::Actor
+        lattice::blobstore::ScopeTier::Actor
     } else {
-        blobstore::ScopeTier::Cache
+        lattice::blobstore::ScopeTier::Cache
     }
 }
 
@@ -765,7 +789,7 @@ pub async fn repair_actor_blobs(
         };
         scope_tier_for(scope, self_pk, now)
     };
-    if tier != blobstore::ScopeTier::Actor {
+    if tier != lattice::blobstore::ScopeTier::Actor {
         return Ok(0);
     }
     let chain = Rhex::chain_from_disk(&scope_dir.to_string()).unwrap_or_default();
@@ -814,4 +838,206 @@ pub async fn repair_actor_blobs(
         }).await;
     }
     Ok(count)
+}
+
+/// Queries enrolled swarm peers via `query:node_status`, inspects the scopes they act on or
+/// mirror, and syncs any missing/updated scopes where this node is assigned or enrolled,
+/// updating local `Scope` roles and queuing missing blobs for background sync.
+pub async fn discover_and_sync_peer_scopes(
+    appstate: &AppState,
+    endpoint: &Endpoint,
+    config: &Arc<UsherIrohConfig>,
+    self_pk: &PublicKey,
+) {
+    let self_sigil = {
+        let enc = appstate.enclave.read().await;
+        enc.sigil_for_iroh(self_pk)
+            .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()))
+    };
+
+    let mut peers: Vec<PublicKey> = Vec::new();
+    let now_gt = time::get_current_time();
+    let mut query_scope = String::new();
+    {
+        let lat = appstate.lattice.read().await;
+        if lat.scopes.contains_key(&config.swarm_scope) {
+            query_scope = config.swarm_scope.clone();
+        }
+        for sc_key in [config.swarm_scope.as_str(), ""] {
+            if let Some(sc) = lat.scopes.get(sc_key) {
+                for pk in sc.sigil_to_endpoint.values() {
+                    if pk != self_pk && !peers.contains(pk) {
+                        peers.push(*pk);
+                    }
+                }
+                if let Ok(ushers) = sc.ushers_at(now_gt) {
+                    for role_map in ushers.values() {
+                        for pk in role_map.keys() {
+                            if pk != self_pk && !peers.contains(pk) {
+                                peers.push(*pk);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(bu_str) = config.bootstrap_usher.as_deref()
+            && let Ok(raw) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(bu_str.trim())
+            && let Ok(arr) = <[u8; 32]>::try_from(raw)
+            && let Ok(bu_pk) = PublicKey::from_bytes(&arr)
+            && bu_pk != *self_pk
+            && !peers.contains(&bu_pk)
+        {
+            peers.push(bu_pk);
+        }
+        let um = appstate.usher_map.read().await;
+        for pk in um.keys() {
+            if pk != self_pk && !peers.contains(pk) {
+                peers.push(*pk);
+            }
+        }
+    }
+    let self_status = appstate
+        .storage
+        .status(self_pk, "node", config.bootstrap_scope.clone(), vec![])
+        .await;
+    for st in appstate.swarm.list_all(self_status).await {
+        if let Ok(raw) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(st.status.node_id.trim())
+            && let Ok(arr) = <[u8; 32]>::try_from(raw)
+            && let Ok(sp_pk) = PublicKey::from_bytes(&arr)
+            && sp_pk != *self_pk
+            && !peers.contains(&sp_pk)
+        {
+            peers.push(sp_pk);
+        }
+    }
+
+    for peer in peers {
+        let mut q_int = RhexIntent::new();
+        q_int.scope = query_scope.clone();
+        q_int.author = self_sigil;
+        q_int.usher = peer;
+        q_int.rt = "swarm:node.status".to_string();
+        let mut q_rhex = Rhex::build_with(&q_int, &None, &vec![], &None);
+        {
+            let enc = appstate.enclave.read().await;
+            let h = q_rhex.get_hash(RhexSignatureType::Author);
+            let Ok((is_pq, pk_bytes, sig)) = enc.sign_agile_sigil(&self_sigil, &h) else {
+                continue;
+            };
+            q_rhex.sigs.push(RhexSignature::from_agile_inline(
+                is_pq,
+                pk_bytes,
+                sig,
+                RhexSignatureType::Author,
+            ));
+        }
+
+        let Ok(resps) = send_chatter_quiet(
+            endpoint,
+            ChatterRequest {
+                version: 0,
+                address: peer,
+                request: ChatterRequestType::Submit(q_rhex),
+            },
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some(reply) = resps.first().and_then(|r| r.payload.first()) else {
+            continue;
+        };
+        let Ok(lattice::rhex::data::RhexData::Json(jbytes)) =
+            lattice::rhex::data::RhexData::from_slice(&reply.data)
+        else {
+            continue;
+        };
+        let Ok(report) =
+            serde_json::from_slice::<lattice::rhex::rt_structs::swarm::NodeStatusReport>(&jbytes)
+        else {
+            continue;
+        };
+
+        let mut scope_list: Vec<String> = report.scopes.into_iter().map(|s| s.scope).collect();
+        for req_sc in [String::new(), config.swarm_scope.clone()] {
+            if !scope_list.contains(&req_sc) {
+                scope_list.push(req_sc);
+            }
+        }
+        if let Some(bs) = config.bootstrap_scope.as_ref()
+            && !scope_list.contains(bs)
+        {
+            scope_list.push(bs.clone());
+        }
+        let heads_data = RhexData::Binary(cbor2::to_canonical_vec(&scope_list).unwrap_or_default());
+        let mut h_int = RhexIntent::new();
+        h_int.scope = query_scope.clone();
+        h_int.author = self_sigil;
+        h_int.usher = peer;
+        h_int.rt = "query:heads".to_string();
+        h_int.data_hash = Some(heads_data.get_data_hash());
+        let mut h_rhex = Rhex::build_with(&h_int, &None, &vec![], &Some(heads_data.to_vec().unwrap_or_default()));
+        {
+            let enc = appstate.enclave.read().await;
+            let h = h_rhex.get_hash(RhexSignatureType::Author);
+            let Ok((is_pq, pk_bytes, sig)) = enc.sign_agile_sigil(&self_sigil, &h) else {
+                continue;
+            };
+            h_rhex.sigs.push(RhexSignature::from_agile_inline(
+                is_pq,
+                pk_bytes,
+                sig,
+                RhexSignatureType::Author,
+            ));
+        }
+        let Ok(h_resps) = send_chatter_quiet(
+            endpoint,
+            ChatterRequest {
+                version: 0,
+                address: peer,
+                request: ChatterRequestType::Submit(h_rhex),
+            },
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some(heads_map) = h_resps
+            .first()
+            .and_then(|r| r.payload.first())
+            .and_then(|p| lattice::rhex::data::RhexData::from_slice(&p.data).ok())
+            .and_then(|rd| match rd {
+                lattice::rhex::data::RhexData::Binary(b) => {
+                    cbor2::from_slice::<std::collections::BTreeMap<String, Option<[u8; 32]>>>(&b).ok()
+                }
+                _ => None,
+            })
+        else {
+            continue;
+        };
+
+        for (sc_name, head_opt) in heads_map {
+            let Some(head_hash) = head_opt else {
+                continue;
+            };
+            let ann = HeadAnnouncement {
+                scope: sc_name.clone(),
+                curr_hash: head_hash,
+                prev_hash: None,
+                usher: peer,
+                at: 0,
+            };
+            if let Err(e) =
+                sync_from_announcement(&ann, peer, endpoint, appstate, config, &appstate.gossip)
+                    .await
+            {
+                log::debug(
+                    config.verbose,
+                    "sync",
+                    format!("peer scope '{}' sync skipped: {e}", sc_name),
+                );
+            }
+        }
+    }
 }

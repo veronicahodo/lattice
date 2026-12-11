@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use scope::rhex::{
+use crate::scope::rhex::{
     Rhex,
     data::RhexData,
     rt_structs::scope::{RtScopeCreate, RtScopeRequest, RtScopeUpdate},

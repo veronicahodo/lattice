@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
-use scope::rhex;
+use lattice::scope::rhex;
 
 pub fn view(input: String) -> Result<()> {
     let path = PathBuf::from(&input);

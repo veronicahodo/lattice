@@ -2,13 +2,14 @@ use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use iam::{IAm, location::IAmLocation};
+use lattice::iam::{IAm, location::IAmLocation};
 use iroh::{Endpoint, PublicKey, endpoint::presets::N0};
 use lattice::usher::{self, Usher, UsherMap, location::UsherLocation, map};
 use tokio::sync::RwLock;
 use transform::registry::TransformRegistry;
 
 use crate::{
+    access::KeyAccessList,
     bootstrap,
     config::UsherIrohConfig,
     gossip::GossipService,
@@ -45,21 +46,27 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         }
         log::warn("security", "UNSAFE DEV MODE: auto_approve is enabled on loopback listener");
     }
-    // Initialize
-    let mut trans_registry = init_resource(
-        &config.trans_registry,
-        "transform registry",
-        config.verbose,
-        || TransformRegistry::new().to_file(&config.trans_registry),
-        || TransformRegistry::from_file(&config.trans_registry, &config.trans_store),
-    )?;
+    // Initialize directories & .cbor stores
+    init::ensure_node_dirs(&config)?;
+    let mut trans_registry = if config.enable_transforms {
+        init_resource(
+            &config.trans_registry,
+            "transform registry",
+            config.verbose,
+            || TransformRegistry::new().to_file(&config.trans_registry),
+            || TransformRegistry::from_file(&config.trans_registry, &config.trans_store),
+        )?
+    } else {
+        log::debug(config.verbose, "transform", "transforms disabled on this node (enable_transforms=false)");
+        TransformRegistry::new()
+    };
     let lattice = init_lattice(&config, &trans_registry)?;
     let usher_map = init_resource(
         &config.usher_map,
         "usher map",
         config.verbose,
         || Ok(map::disk_to(&config.usher_map, UsherMap::new())),
-        || Ok(usher::map::disk_from(&config.usher_map)),
+        || Ok(lattice::usher::map::disk_from(&config.usher_map)),
     )?;
     let mut iam = init_resource(
         &config.i_am,
@@ -94,7 +101,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
     // Set up listener & gossip
     let endpoint = Endpoint::builder(N0)
         .secret_key(secret)
-        .alpns(vec![PROTOCOL_ALPN.to_vec(), comms::BLOB_PROTOCOL.to_vec(), iroh_gossip::ALPN.to_vec()])
+        .alpns(vec![PROTOCOL_ALPN.to_vec(), lattice::comms::BLOB_PROTOCOL.to_vec(), iroh_gossip::ALPN.to_vec()])
         .bind()
         .await?;
     let addr = endpoint.addr();
@@ -151,7 +158,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
 
     let gossip = GossipService::spawn(endpoint.clone());
     let blob_quota = storage.metrics.read().await.shared_quota_bytes;
-    let blob_store = Arc::new(RwLock::new(blobstore::BlobStore::open(&config.scopes, blob_quota)?));
+    let blob_store = Arc::new(RwLock::new(lattice::blobstore::BlobStore::open(&config.scopes, blob_quota)?));
     let lattice_arc = Arc::new(RwLock::new(lattice));
     let blob_sync = crate::gossip::blob_sync::BlobSyncQueue::spawn(
         endpoint.clone(),
@@ -160,7 +167,8 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         Arc::clone(&config),
     );
 
-    // Build shared state
+    // Mount configured transforms only when transforms are enabled
+    if config.enable_transforms {
     for tm in &config.transforms {
         let mount = if tm.mount.trim().is_empty() { "" } else { tm.mount.trim() };
         let full_path = format!("{}{}.trans", config.trans_store, tm.name);
@@ -172,6 +180,13 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
                         continue;
                     }
                 }
+                let self_sigil = enclave
+                    .sigil_for_iroh(&pk)
+                    .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(pk.as_bytes()));
+                if let Err(e) = crate::trans::verify_package_trust(&pkg, &config, Some((&enclave, &self_sigil)), None) {
+                    log::warn("transform", format!("skipping '{}': {e}", tm.name));
+                    continue;
+                }
                 if let Err(e) = trans_registry.add_transform_from_package(pkg, mount) {
                     log::warn("transform", format!("failed to mount '{}': {e}", tm.name));
                 } else {
@@ -180,6 +195,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
             }
             Err(e) => log::warn("transform", format!("failed to load '{}': {e}", tm.name)),
         }
+    }
     }
 
     let appstate = AppState {
@@ -194,6 +210,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         delay_tracker: Arc::new(RwLock::new(std::collections::HashMap::new())),
         blob_store,
         blob_sync,
+        access_list: Arc::new(RwLock::new(KeyAccessList::load_or_default(&config.access_list))),
     };
 
     let router = iroh::protocol::Router::builder(endpoint)
@@ -206,7 +223,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
             },
         )
         .accept(
-            comms::BLOB_PROTOCOL,
+            lattice::comms::BLOB_PROTOCOL,
             blob_handler::BlobHandler {
                 config: Arc::clone(&config),
                 appstate: appstate.clone(),
@@ -241,6 +258,14 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         let repair_ep = router.endpoint().clone();
         let repair_cfg = Arc::clone(&config);
         tokio::spawn(async move {
+            crate::gossip::sync::discover_and_sync_peer_scopes(
+                &repair_state,
+                &repair_ep,
+                &repair_cfg,
+                &pk,
+            )
+            .await;
+            let _ = repair_state.gossip.join_all_scopes(&repair_state, &repair_cfg, &pk).await;
             let scope_names: Vec<String> = {
                 repair_state.lattice.read().await.scopes.keys().cloned().collect()
             };
@@ -260,12 +285,19 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
             interval.tick().await;
             loop {
                 interval.tick().await;
+                crate::gossip::sync::discover_and_sync_peer_scopes(
+                    &repair_state,
+                    &repair_ep,
+                    &repair_cfg,
+                    &pk,
+                )
+                .await;
                 let now_gt = time::get_current_time();
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
-                let (scope_names, tiers): (Vec<String>, std::collections::HashMap<String, blobstore::ScopeTier>) = {
+                let (scope_names, tiers): (Vec<String>, std::collections::HashMap<String, lattice::blobstore::ScopeTier>) = {
                     let lat = repair_state.lattice.read().await;
                     let names = lat.scopes.keys().cloned().collect();
                     let tiers = lat

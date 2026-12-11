@@ -1,6 +1,6 @@
 use std::fs::{self};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use iroh_blobs::store::fs::FsStore;
 use lattice::Rhex;
 
@@ -17,9 +17,12 @@ pub async fn append_store(rhex: &Rhex) -> Result<[u8; 32]> {
 }
 
 pub async fn append_disk(rhex: &Rhex, scope_path: &String) -> Result<()> {
+    if !Rhex::is_valid_scope_name(&rhex.intent.scope) {
+        bail!("Refusing append_disk for invalid scope '{}'", rhex.intent.scope);
+    }
     let scope_name = match rhex.intent.scope.as_str() {
-        "" => &"-root-".to_string(),
-        _ => &rhex.intent.scope,
+        "" => "-root-",
+        s => s,
     };
     let filename = match rhex.intent.prev {
         None => "genesis.rhex".to_string(),

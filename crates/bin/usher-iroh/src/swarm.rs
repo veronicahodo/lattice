@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
+use lattice::comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
 use iroh::{Endpoint, PublicKey};
 use key::enclave::Enclave;
 use lattice::{
@@ -49,6 +49,10 @@ impl SwarmRegistry {
         entry.clone()
     }
 
+    pub async fn kick_peer(&self, pk: &PublicKey) -> bool {
+        self.peers.write().await.remove(pk).is_some()
+    }
+
     pub async fn approve_peer(&self, pk: &PublicKey) -> Option<SwarmPeerEntry> {
         let mut guard = self.peers.write().await;
         if let Some(entry) = guard.get_mut(pk) {
@@ -92,7 +96,7 @@ pub async fn handle_swarm_request(
     let mut reply = Rhex::reply_to(rhex, &"".to_string(), &None, &RhexData::None)?;
 
     match rhex.intent.rt.as_str() {
-        "request:swarm_join" => {
+        "request:swarm.join" => {
             let rd = RhexData::from_slice(&rhex.data)
                 .map_err(|e| anyhow::anyhow!("Invalid swarm_join RhexData: {e}"))?;
             let status: SwarmNodeStatus = match rd {
@@ -137,24 +141,51 @@ pub async fn handle_swarm_request(
                 },
             };
             let data = RhexData::Binary(cbor2::to_canonical_vec(&resp)?);
-            reply.intent.rt = "response:swarm_join".to_string();
+            reply.intent.rt = "response:swarm.join".to_string();
             reply.data = data.to_vec()?;
             reply.intent.data_hash = Some(data.get_data_hash());
             Ok(vec![reply])
         }
-        "request:swarm_nodes" => {
+        "request:swarm.nodes" => {
+            let now_gt = time::get_current_time();
+            let self_sigil = enclave
+                .sigil_for_iroh(self_pk)
+                .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
+            let is_member = rhex.intent.author == self_sigil
+                || &remote_pk == self_pk
+                || lattice
+                    .scopes
+                    .get(&config.swarm_scope)
+                    .or_else(|| lattice.scopes.get(""))
+                    .is_some_and(|sw| {
+                        let in_groups = sw
+                            .member_of_at(&rhex.intent.author, &now_gt)
+                            .map(|g| !g.is_empty())
+                            .unwrap_or(false);
+                        let is_usher = sw
+                            .ushers_at(now_gt)
+                            .map(|m| m.values().any(|um| um.contains_key(&remote_pk)))
+                            .unwrap_or(false);
+                        in_groups || is_usher
+                    });
+            if !is_member {
+                anyhow::bail!(
+                    "Unauthorized request:swarm.nodes from {}",
+                    lattice::rhex::signature::format_sigil(&rhex.intent.author)
+                );
+            }
             let scopes: Vec<String> = lattice.scopes.keys().cloned().collect();
             let self_status = storage
                 .status(self_pk, "seed-usher", config.bootstrap_scope.clone(), scopes)
                 .await;
             let nodes = swarm.list_all(self_status).await;
             let data = RhexData::Binary(cbor2::to_canonical_vec(&nodes)?);
-            reply.intent.rt = "response:swarm_nodes".to_string();
+            reply.intent.rt = "response:swarm.nodes".to_string();
             reply.data = data.to_vec()?;
             reply.intent.data_hash = Some(data.get_data_hash());
             Ok(vec![reply])
         }
-        "request:swarm_approve" => {
+        "request:swarm.approve" => {
             let self_sigil = enclave
                 .sigil_for_iroh(self_pk)
                 .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
@@ -181,7 +212,71 @@ pub async fn handle_swarm_request(
                 log::ok("swarm", format!("approved node {} into the fold", log::short_key(&target_pk)));
             }
             let data = RhexData::Binary(cbor2::to_canonical_vec(&approved)?);
-            reply.intent.rt = "response:swarm_approve".to_string();
+            reply.intent.rt = "response:swarm.approve".to_string();
+            reply.data = data.to_vec()?;
+            reply.intent.data_hash = Some(data.get_data_hash());
+            Ok(vec![reply])
+        }
+        "request:swarm.kick" => {
+            let self_sigil = enclave
+                .sigil_for_iroh(self_pk)
+                .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
+            if rhex.intent.author != self_sigil && &remote_pk != self_pk && !usher_map.contains_key(&remote_pk) {
+                anyhow::bail!(
+                    "Unauthorized request:swarm.kick author {}",
+                    lattice::rhex::signature::format_sigil(&rhex.intent.author)
+                );
+            }
+            let rd = RhexData::from_slice(&rhex.data)
+                .map_err(|e| anyhow::anyhow!("Invalid swarm.kick RhexData: {e}"))?;
+            let target_b64: String = match rd {
+                RhexData::Binary(bytes) => {
+                    if let Ok(s_str) = cbor2::from_slice::<String>(&bytes) {
+                        s_str
+                    } else {
+                        let v: serde_json::Value = cbor2::from_slice(&bytes)?;
+                        v.get("node_id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or_default()
+                            .to_string()
+                    }
+                }
+                RhexData::Json(bytes) => {
+                    if let Ok(s_str) = serde_json::from_slice::<String>(&bytes) {
+                        s_str
+                    } else {
+                        let v: serde_json::Value = serde_json::from_slice(&bytes)?;
+                        v.get("node_id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or_default()
+                            .to_string()
+                    }
+                }
+                _ => anyhow::bail!("Expected node_id in request:swarm.kick"),
+            };
+            let raw: [u8; 32] = URL_SAFE_NO_PAD
+                .decode(target_b64.trim())?
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("node_id must decode to 32 bytes"))?;
+            let target_pk = PublicKey::from_bytes(&raw)?;
+            if &target_pk == self_pk {
+                anyhow::bail!("Refusing to kick self");
+            }
+            let kicked_swarm = swarm.kick_peer(&target_pk).await;
+            let kicked_map = usher_map.remove(&target_pk).is_some();
+            if kicked_map {
+                map::disk_to(&config.usher_map, usher_map.clone());
+            }
+            let kicked = kicked_swarm || kicked_map;
+            log::warn(
+                "swarm",
+                format!(
+                    "kicked node {} from fold (rejoin requires a new invite token)",
+                    log::short_key(&target_pk)
+                ),
+            );
+            let data = RhexData::Binary(cbor2::to_canonical_vec(&kicked)?);
+            reply.intent.rt = "response:swarm.kick".to_string();
             reply.data = data.to_vec()?;
             reply.intent.data_hash = Some(data.get_data_hash());
             Ok(vec![reply])
@@ -206,7 +301,7 @@ pub async fn send_join_request(
         .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
     intent.author = self_sigil;
     intent.usher = target_usher;
-    intent.rt = "request:swarm_join".to_string();
+    intent.rt = "request:swarm.join".to_string();
     intent.data_hash = Some(data.get_data_hash());
 
     let mut req_rhex = Rhex::build_with(&intent, &None, &vec![], &Some(data.to_vec()?));
@@ -224,7 +319,7 @@ pub async fn send_join_request(
         address: target_usher,
         request: ChatterRequestType::Submit(req_rhex),
     };
-    let responses = comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
+    let responses = lattice::comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
     let Some(first) = responses.first() else {
         anyhow::bail!("Empty response to request:swarm_join");
     };
@@ -241,8 +336,9 @@ pub async fn send_join_request(
 }
 
 pub fn is_swarm_join_claim_intent(intent: &RhexIntent) -> bool {
-    intent.rt == "record:data"
-        && intent.schema.as_deref() == Some("lattice://schema.swarm.join_claim/@0")
+    intent.rt == "swarm:claim"
+        || (intent.rt == "record:data"
+            && intent.schema.as_deref() == Some("lattice://schema.swarm.join_claim/@0"))
 }
 
 pub fn verify_inline_author_sig(rhex: &Rhex) -> bool {
@@ -271,10 +367,7 @@ pub fn verify_join_claim_on_swarm(
     };
     let rd = RhexData::from_slice(&rhex.data)
         .map_err(|e| anyhow::anyhow!("Invalid join_claim RhexData: {e}"))?;
-    let RhexData::Json(jbytes) = rd else {
-        anyhow::bail!("Expected Json RhexData in swarm:join_claim");
-    };
-    let rec: RtRecordData = serde_json::from_slice(&jbytes)?;
+    let rec = RtRecordData::from_rhex_data(&rd)?;
     let RtRecordData::Plain { payload, .. } = rec else {
         anyhow::bail!("Expected plain RtRecordData in swarm:join_claim");
     };
@@ -305,13 +398,13 @@ pub fn verify_join_claim_on_swarm(
 
     let mut matched_invite: Option<SwarmInvitePayload> = None;
     for item in &chain {
-        if item.intent.rt != "record:data" {
+        if item.intent.rt != "record:data" && item.intent.rt != "swarm:claim" {
             continue;
         }
-        let Ok(RhexData::Json(ib)) = RhexData::from_slice(&item.data) else {
+        let Ok(rd) = RhexData::from_slice(&item.data) else {
             continue;
         };
-        let Ok(r) = serde_json::from_slice::<RtRecordData>(&ib) else {
+        let Ok(r) = RtRecordData::from_rhex_data(&rd) else {
             continue;
         };
         match &r {

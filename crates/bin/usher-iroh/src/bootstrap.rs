@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
+use lattice::comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
 use iroh::{Endpoint, PublicKey};
 use key::enclave::Enclave;
 use lattice::{
@@ -72,7 +72,7 @@ pub async fn pull_bootstrap_config(
         request: ChatterRequestType::Submit(req_rhex),
     };
 
-    let responses = comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
+    let responses = lattice::comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
     let Some(first) = responses.first() else {
         log::warn("bootcfg", "empty response from bootstrap usher");
         return Ok(None);
@@ -212,7 +212,7 @@ pub async fn verify_and_rehydrate_scope(
         request: ChatterRequestType::Submit(req_rhex),
     };
 
-    let responses = comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
+    let responses = lattice::comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
     let Some(first) = responses.first() else {
         bail!("Empty response while rehydrating scope '{scope_name}'");
     };
@@ -246,6 +246,9 @@ pub async fn verify_and_rehydrate_scope(
         found_self = true;
     }
 
+    if !Rhex::is_valid_scope_name(scope_name) {
+        bail!("Invalid scope name '{scope_name}'");
+    }
     let scope_dir_name = if scope_name.is_empty() { "-root-" } else { scope_name };
     let scope_dir = format!("{}{}/", config.scopes, scope_dir_name);
     Rhex::chain_to_disk(&scope_dir, records)?;

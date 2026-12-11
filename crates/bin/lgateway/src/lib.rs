@@ -7,24 +7,54 @@ use std::sync::Arc;
 use anyhow::Result;
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use rhex::web::WebCodecRegistry;
+use lattice::web::WebCodecRegistry;
 use tokio::{net::TcpListener, sync::RwLock};
-use util::log;
+use lattice::util::log;
 
-pub use gateway::{GatewayState, lgateway_router};
+pub use gateway::{GatewayLimiter, GatewayState, RateLimitConfig, lgateway_router};
 
-/// Builds a `GatewayState` from an initialized `Enclave` and default Usher `EndpointId`.
+/// Builds a `GatewayState` from an initialized `Enclave` and default Usher `EndpointId`,
+/// reading rate-limit settings from `LGATEWAY_RATE_LIMIT` / `LGATEWAY_MAX_CONCURRENT` env vars.
 pub async fn build_state_from_enclave(
     enclave: Enclave,
     default_usher: PublicKey,
     observer_peers: Vec<PublicKey>,
     verbose: bool,
 ) -> Result<GatewayState> {
+    build_state_from_enclave_with_limits(
+        enclave,
+        default_usher,
+        observer_peers,
+        verbose,
+        RateLimitConfig::from_env(),
+    )
+    .await
+}
+
+/// Builds a `GatewayState` with an explicit `RateLimitConfig`.
+pub async fn build_state_from_enclave_with_limits(
+    enclave: Enclave,
+    default_usher: PublicKey,
+    observer_peers: Vec<PublicKey>,
+    verbose: bool,
+    limits: RateLimitConfig,
+) -> Result<GatewayState> {
     log::register_enclave_sigils(&enclave);
-    let client = comms::submit::PeerClient::bind_default().await?;
+    let client = lattice::comms::submit::PeerClient::bind_default().await?;
     log::ok(
         "net",
         format!("gateway endpoint {}", log::short_key(&client.endpoint.id())),
+    );
+    log::debug(
+        verbose,
+        "limits",
+        format!(
+            "rps={} burst={} max_concurrent={} timeout={}s",
+            limits.rate_limit_rps,
+            limits.rate_burst,
+            limits.max_concurrent,
+            limits.request_timeout_secs
+        ),
     );
 
     Ok(GatewayState {
@@ -39,6 +69,11 @@ pub async fn build_state_from_enclave(
         genesis_ms: Default::default(),
         blob_token_cache: Default::default(),
         lineage_cache: Default::default(),
+        limiter: Arc::new(GatewayLimiter::new(limits)),
+        blob_jobs: Default::default(),
+        blocked_keys: Default::default(),
+        whitelisted_keys: Default::default(),
+        usher_pool: lattice::comms::pool::UsherPool::new(),
     })
 }
 

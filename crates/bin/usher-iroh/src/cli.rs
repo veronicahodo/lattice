@@ -61,6 +61,10 @@ pub enum Commands {
         #[arg(long)]
         sync_scope: Option<String>,
 
+        /// Swarm membership scope (name or `lattice://scope.here`, default: `swarm`)
+        #[arg(long)]
+        swarm_scope: Option<String>,
+
         #[arg(long)]
         join: Option<String>,
 
@@ -82,6 +86,14 @@ pub enum Commands {
 
         #[arg(long, short)]
         observer: bool,
+
+        /// Enable loading and executing native transforms (disabled by default on lightweight/non-actor nodes)
+        #[arg(long)]
+        enable_transforms: bool,
+
+        /// Allow loading unsigned or untrusted transforms (with warning)
+        #[arg(long)]
+        allow_unverified_transforms: bool,
     },
     Submit {
         #[arg(short, long)]

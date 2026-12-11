@@ -1,3 +1,4 @@
+use lattice::web::WebCodecRegistry;
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::PublicKey;
@@ -6,7 +7,6 @@ use rhex::{
     data::RhexData,
     intent::RhexIntent,
     signature::{RhexSigAlgo, RhexSignature, RhexSignatureType, format_sigil, parse_sigil_id, sigil_bytes_for_pk},
-    web::WebCodecRegistry,
 };
 
 use super::types::*;

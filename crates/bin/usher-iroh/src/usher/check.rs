@@ -1,4 +1,4 @@
-use iam::IAm;
+use lattice::iam::IAm;
 use iroh::PublicKey;
 use lattice::{Rhex, rhex::check::CheckStatus, scope::Scope};
 

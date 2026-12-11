@@ -1,0 +1,562 @@
+[INFO ] [usher-iroh] boot    | Lattice Usher Daemon (iroh)
+[DEBUG] [usher-iroh] config  | loading ./falcon/config.json
+[DEBUG] [usher-iroh] boot    | starting listener
+[WARN ] [usher-iroh] security | UNSAFE DEV MODE: auto_approve is enabled on loopback listener
+[DEBUG] [usher-iroh] init    | transform registry missing, initializing
+[DEBUG] [usher-iroh] init    | loaded transform registry
+Loading scopes from ./falcon/scopes/
+[OK   ] [usher-iroh] lattice | 1 scope(s) loaded
+[DEBUG] [usher-iroh] init    | usher map missing, initializing
+[DEBUG] [usher-iroh] init    | loaded usher map
+[DEBUG] [usher-iroh] init    | I Am missing, initializing
+[DEBUG] [usher-iroh] init    | loaded I Am
+[DEBUG] [usher-iroh] enclave | 5 key(s) verified
+[OK   ] [usher-iroh] storage | medium=Disk diskless=false quota=22.83 GiB / total=228.27 GiB (used=0 B)
+[OK   ] [usher-iroh] net     | endpoint 💠h0d0-wq7v-s2ss-9at7 (0lwO7Wi6op8tayho_G06-YbCMptgdI__3VefFXiKJO4) [10.0.0.222:62333]
+[DEBUG] [usher-iroh] gossip  | joined -root- (1 peer(s))
+[INFO ] [usher-iroh] gossip  | subscribed to 1 scope(s)
+[DEBUG] [usher-iroh] net     | conn ep:CR1X-YWDZ-DM8Q-FFVT
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:88DG-BCSG-JJTF-T9WB
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lattice:genesis)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lattice:genesis)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:lattice:genesis)]
+Zeroing time at 1796743856199
+Current Time: GT[0.00.00@000.045.041]
+[OK   ] [usher-iroh] append  | -root- lattice:genesis -> a026839e
+[DEBUG] [usher-iroh] net     | conn ep:121F-SMTD-J3AX-XNTG
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:34TT-K8B6-R790-PXH4
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:policy:set)]
+[OK   ] [usher-iroh] append  | -root- policy:set -> 1f4dbc6a
+[DEBUG] [usher-iroh] net     | conn ep:CFKC-Z0WK-QM5A-H6VZ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:REVT-JA20-HGPV-M1E1
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> 6bcfe5f0
+[DEBUG] [usher-iroh] net     | conn ep:59NN-JG3C-JXED-S9DA
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:MBF3-FYJV-MT5V-6DS5
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> 6e6ee9d2
+[DEBUG] [usher-iroh] net     | conn ep:3N7V-5BJZ-QPTJ-GNKC
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:HWKC-SM7X-KFD3-EASN
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> 8f745f83
+[DEBUG] [usher-iroh] net     | conn ep:HPNS-Q7RP-Q29Q-8DWK
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:30P6-BT6E-MY1Y-DAYX
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> df8cc943
+[DEBUG] [usher-iroh] net     | conn ep:7DV5-CD4G-DRM5-7CM7
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:19RV-0ZJ9-4PBC-XZDD
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> 988f7998
+[DEBUG] [usher-iroh] net     | conn ep:2V1K-G10E-7JBS-6SZG
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:SR5D-XKE5-VQJD-YECF
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> 802e2fe6
+[DEBUG] [usher-iroh] net     | conn ep:Q0DW-22EY-CY6Y-W6RH
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:N2FP-MK5F-HQ8R-XKS1
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> c4c03b17
+[DEBUG] [usher-iroh] net     | conn ep:YGZD-CEF1-51Z0-WXZ3
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:GY5B-3REN-4R6S-39SC
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> cee5bf66
+[DEBUG] [usher-iroh] net     | conn ep:PC72-MN5X-7NWZ-K1GX
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:2VMF-Z565-P4QG-DY3W
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> 0dbd90e5
+[DEBUG] [usher-iroh] net     | conn ep:K1VY-X844-FCV3-Y0BS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:P1R7-RPBM-H57M-1X40
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> 4da4510a
+[DEBUG] [usher-iroh] net     | conn ep:HTRV-1AV1-56AT-97G2
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:2TCC-N02T-4WP0-2GN6
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:lens:default)]
+[OK   ] [usher-iroh] append  | -root- lens:default -> 185701e4
+[DEBUG] [usher-iroh] net     | conn ep:F9G7-7SQW-8RCH-TMVE
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:9BP9-HSHR-W7F2-BS1N
+[INFO ] [usher-iroh] rpc     | 1 req [usher(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:value:set)]
+[OK   ] [usher-iroh] append  | -root- value:set -> 857fca75
+[DEBUG] [usher-iroh] net     | conn ep:816H-94KQ-YQSA-SFGN
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:FAEN-BZWR-QV61-71T0
+[INFO ] [usher-iroh] rpc     | 1 req [usher(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:scope:request)]
+[OK   ] [usher-iroh] append  | -root- scope:request -> f8c6b9b7
+[OK   ] [usher-iroh] append  | -root- scope:create (auto) -> f96e53fe
+[OK   ] [usher-iroh] append  | swarm scope:genesis (auto) -> 6ed4cc49
+[DEBUG] [usher-iroh] net     | conn ep:BR01-ZFH9-CCMC-TEBS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:W3TF-M0N4-9PRD-J5NF
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:policy:set)]
+[OK   ] [usher-iroh] append  | swarm policy:set -> 2e5181e2
+[DEBUG] [usher-iroh] net     | conn ep:DJ4K-25E2-9G9P-0DN8
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:0PEM-YXK0-F08W-TT72
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> 2042805a
+[DEBUG] [usher-iroh] net     | conn ep:9ZGH-D7DV-2Q9M-VNEE
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:WHAE-YMX4-YD51-T7XK
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> 6a823331
+[DEBUG] [usher-iroh] net     | conn ep:EHHJ-DQQY-3Y0D-5KCT
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:103Q-6KH5-QKDQ-8KWW
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> 9733a06c
+[DEBUG] [usher-iroh] net     | conn ep:480Q-D76Q-92XV-KXJ5
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:D7DQ-KETQ-2Q7T-4P8J
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> 64e764ff
+[DEBUG] [usher-iroh] net     | conn ep:0VB2-Q5E6-31X5-BJ4Y
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:QNPR-YWWT-PS5J-CNQ4
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> 008c5728
+[DEBUG] [usher-iroh] net     | conn ep:0BF1-N15Y-FH5K-2S9Q
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:3HKK-PP72-DJR1-ZACK
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> deb39783
+[DEBUG] [usher-iroh] net     | conn ep:S4EH-5016-TFFT-C1CQ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:6WK5-4HYX-WT5W-3HEW
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> a4d462f1
+[DEBUG] [usher-iroh] net     | conn ep:CB2M-W63B-E569-NATS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:K5NY-579Z-6CEP-Z4R9
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> 8fd075b0
+[DEBUG] [usher-iroh] net     | conn ep:18MP-CXSG-VZAN-7F1V
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:EGR4-NB8G-GAH1-PVCP
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> c2303a2a
+[DEBUG] [usher-iroh] net     | conn ep:0XCN-6NGS-CNM2-WJQB
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:XZ74-4DGJ-3VBG-8Z6W
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> 75c5b52c
+[DEBUG] [usher-iroh] net     | conn ep:JJYE-75J3-A300-V0X3
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:AFEB-DH9G-F7NF-7K7M
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:lens:default)]
+[OK   ] [usher-iroh] append  | swarm lens:default -> bd58189a
+[DEBUG] [usher-iroh] net     | conn ep:V22A-7FMY-1X36-NS6Z
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:YZGG-PVS0-MJRE-KANY
+[INFO ] [usher-iroh] rpc     | 1 req [usher(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:value:set)]
+[OK   ] [usher-iroh] append  | swarm value:set -> cb52d004
+[DEBUG] [usher-iroh] net     | conn ep:X5Y8-KTP2-0ACQ-HTT1
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:8G5F-YCNT-ZRRP-FJ5F
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:alias:set)]
+[OK   ] [usher-iroh] append  | swarm alias:set -> badf8ca1
+[DEBUG] [usher-iroh] net     | conn ep:X4NP-N9RQ-2JHK-BQ59
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:9QM6-WE7W-VVC9-CSQD
+[INFO ] [usher-iroh] rpc     | 1 req [usher(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:scope:request)]
+[OK   ] [usher-iroh] append  | -root- scope:request -> f9293fcc
+[OK   ] [usher-iroh] append  | -root- scope:create (auto) -> bfa9418d
+[OK   ] [usher-iroh] append  | sigil scope:genesis (auto) -> 9b47886f
+[DEBUG] [usher-iroh] net     | conn ep:4VFR-4KRE-FEKR-G1K5
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:J3AH-ZMFA-D7VK-D5ER
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:policy:set)]
+[OK   ] [usher-iroh] append  | sigil policy:set -> 5120cfc9
+[DEBUG] [usher-iroh] net     | conn ep:N9SA-QARX-KAFH-7FWQ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:MEEQ-6DMG-8TZA-NH9K
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:key:grant)]
+[OK   ] [usher-iroh] append  | sigil key:grant -> 5483d4de
+[DEBUG] [usher-iroh] net     | conn ep:M213-P9TS-38SZ-EM9X
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:M39G-HSYC-EQZY-N5YN
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:usher:assign)]
+[OK   ] [usher-iroh] append  | sigil usher:assign -> acde2cd1
+[DEBUG] [usher-iroh] net     | conn ep:CGYH-EM8Q-X6P1-M531
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:X67P-T4CX-8V0M-TWFQ
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:key:grant)]
+[OK   ] [usher-iroh] append  | sigil key:grant -> 49afbd73
+[DEBUG] [usher-iroh] net     | conn ep:A8TT-YB80-RQD0-5V40
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:QKFP-WC1A-JJ2J-7SYB
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:usher:assign)]
+[OK   ] [usher-iroh] append  | sigil usher:assign -> f9066407
+[DEBUG] [usher-iroh] net     | conn ep:TRD2-V4YZ-HN71-N9G5
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:1Z5R-3HAX-XC64-0XR9
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:key:grant)]
+[OK   ] [usher-iroh] append  | sigil key:grant -> 5e8fb16d
+[DEBUG] [usher-iroh] net     | conn ep:CDZ4-4HE4-7MJB-MK93
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:JHTN-YE7M-9N7H-3053
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:usher:assign)]
+[OK   ] [usher-iroh] append  | sigil usher:assign -> 23f25a92
+[DEBUG] [usher-iroh] net     | conn ep:K5VR-GRMA-MM35-JESZ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:HGCH-FPV2-KR7W-6K5E
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:key:grant)]
+[OK   ] [usher-iroh] append  | sigil key:grant -> 437c74ab
+[DEBUG] [usher-iroh] net     | conn ep:5F7H-NMP4-PGQD-WR24
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:01WF-7DD3-J51J-KBQC
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:usher:assign)]
+[OK   ] [usher-iroh] append  | sigil usher:assign -> b940d55f
+[DEBUG] [usher-iroh] net     | conn ep:SR9Y-7XTQ-G4NW-QAY8
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:ZYPZ-NFF5-5FAK-AV9E
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:key:grant)]
+[OK   ] [usher-iroh] append  | sigil key:grant -> 32b35870
+[DEBUG] [usher-iroh] net     | conn ep:QRRH-EGN3-X9TR-QG53
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:AS8F-5ZMB-0J36-Y19A
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:usher:assign)]
+[OK   ] [usher-iroh] append  | sigil usher:assign -> fbf01479
+[DEBUG] [usher-iroh] net     | conn ep:HMCV-1Y39-4SRV-RXVZ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:74ZG-6BJ5-MQXV-QRGY
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:lens:default)]
+[OK   ] [usher-iroh] append  | sigil lens:default -> 52a543ac
+[DEBUG] [usher-iroh] net     | conn ep:GKV5-MEGM-BYQ2-7SAW
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:0PSA-R1SM-W32N-SCCK
+[INFO ] [usher-iroh] rpc     | 1 req [usher(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:value:set)]
+[OK   ] [usher-iroh] append  | sigil value:set -> 8aa43a0e
+[DEBUG] [usher-iroh] net     | conn ep:075T-83SG-JTBN-8PC4
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:XR6Z-P65B-TE1R-2NET
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(sigil:alias:set)]
+[OK   ] [usher-iroh] append  | sigil alias:set -> 7a9cabee
+[DEBUG] [usher-iroh] net     | conn ep:Z4NZ-7S91-YWNM-S388
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:9WRX-VJ6K-GHP2-QYB0
+[INFO ] [usher-iroh] rpc     | 1 req [usher(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:scope:request)]
+[OK   ] [usher-iroh] append  | -root- scope:request -> c66355d9
+[OK   ] [usher-iroh] append  | -root- scope:create (auto) -> 424eb440
+[OK   ] [usher-iroh] append  | schema scope:genesis (auto) -> 18c89149
+[DEBUG] [usher-iroh] net     | conn ep:HSYS-NCQR-BXCH-5NGV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:E6EX-641T-SG31-FT7H
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:policy:set)]
+[OK   ] [usher-iroh] append  | schema policy:set -> 35b0b109
+[DEBUG] [usher-iroh] net     | conn ep:1GWN-DSQM-KB57-QSPE
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:X951-3VZ9-297V-TRHH
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:key:grant)]
+[OK   ] [usher-iroh] append  | schema key:grant -> ffcf1419
+[DEBUG] [usher-iroh] net     | conn ep:T3G5-SN87-4RTT-15DD
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:8CHZ-1VC9-SV2E-MZW7
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:usher:assign)]
+[OK   ] [usher-iroh] append  | schema usher:assign -> 58bab862
+[DEBUG] [usher-iroh] net     | conn ep:BXY1-094F-D6H0-PFGX
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:CY29-A5DE-HY7B-PPFQ
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:key:grant)]
+[OK   ] [usher-iroh] append  | schema key:grant -> 3b9acbc8
+[DEBUG] [usher-iroh] net     | conn ep:H92V-HRA2-D4XJ-WNWV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:TFV1-T4JQ-GBKA-9HBQ
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:usher:assign)]
+[OK   ] [usher-iroh] append  | schema usher:assign -> c0dafce5
+[DEBUG] [usher-iroh] net     | conn ep:3BNM-5E5K-6DG7-D70P
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:YVVC-37EB-QE0X-VJQQ
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:key:grant)]
+[OK   ] [usher-iroh] append  | schema key:grant -> 853848a3
+[DEBUG] [usher-iroh] net     | conn ep:N6PD-KPEF-A7RE-97M6
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:7PYN-1A8J-NYDE-EJ01
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:usher:assign)]
+[OK   ] [usher-iroh] append  | schema usher:assign -> 0ee14a8c
+[DEBUG] [usher-iroh] net     | conn ep:H4H6-J8ZB-YC63-6ZBH
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:ESYJ-YM53-5W14-NQE3
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:key:grant)]
+[OK   ] [usher-iroh] append  | schema key:grant -> d8042250
+[DEBUG] [usher-iroh] net     | conn ep:QGCV-PE4T-S5HG-R7ZS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:M8YH-6ARW-2TVY-1SBG
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:usher:assign)]
+[OK   ] [usher-iroh] append  | schema usher:assign -> 9aae9bef
+[DEBUG] [usher-iroh] net     | conn ep:98F9-S13K-Y6PW-AE0S
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:3DEV-EV6J-7MAK-VNKK
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:key:grant)]
+[OK   ] [usher-iroh] append  | schema key:grant -> 03bd189d
+[DEBUG] [usher-iroh] net     | conn ep:7VD1-PV4N-XTJ7-ANKQ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:RVMK-A60C-YNBW-CD9E
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:usher:assign)]
+[OK   ] [usher-iroh] append  | schema usher:assign -> 1cfa854c
+[DEBUG] [usher-iroh] net     | conn ep:7EFD-S3FP-NSAE-VVW1
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:FSJB-18X5-4R26-SP86
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:lens:default)]
+[OK   ] [usher-iroh] append  | schema lens:default -> b6af6587
+[DEBUG] [usher-iroh] net     | conn ep:YCYA-SWP9-1QCE-GYEH
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:YP2D-105D-56WT-FY6F
+[INFO ] [usher-iroh] rpc     | 1 req [usher(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:value:set)]
+[OK   ] [usher-iroh] append  | schema value:set -> 97ad8078
+[DEBUG] [usher-iroh] net     | conn ep:3Q6N-P4ZE-AQVX-W4YV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:P8HE-P441-3PA5-9073
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(schema:alias:set)]
+[OK   ] [usher-iroh] append  | schema alias:set -> 5aef7027
+[DEBUG] [usher-iroh] net     | conn ep:JC49-AE0Q-HWV9-FAQB
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:EFTB-8J2R-T711-8B2Y
+[INFO ] [usher-iroh] rpc     | 1 req [usher(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:scope:request)]
+[OK   ] [usher-iroh] append  | -root- scope:request -> 20df1386
+[OK   ] [usher-iroh] append  | -root- scope:create (auto) -> 40530c68
+[OK   ] [usher-iroh] append  | lens scope:genesis (auto) -> 0e972f42
+[DEBUG] [usher-iroh] net     | conn ep:AMGP-TTXX-FA2C-RPQT
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:C1BM-G8FP-XDEC-FB1F
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:policy:set)]
+[OK   ] [usher-iroh] append  | lens policy:set -> 12cc170d
+[DEBUG] [usher-iroh] net     | conn ep:A4MG-GWJC-J5RK-S6Z3
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:0FKB-Q1XQ-YNMY-XTB2
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:key:grant)]
+[OK   ] [usher-iroh] append  | lens key:grant -> 47b12ae8
+[DEBUG] [usher-iroh] net     | conn ep:F3D7-P8AF-YGR0-SADS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:NEGE-B9V6-CBJ2-11M9
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:usher:assign)]
+[OK   ] [usher-iroh] append  | lens usher:assign -> 3f30f1ce
+[DEBUG] [usher-iroh] net     | conn ep:KY6E-1BBA-60VD-H5S8
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:WBG0-ERCG-3E8R-J053
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:key:grant)]
+[OK   ] [usher-iroh] append  | lens key:grant -> 861193ca
+[DEBUG] [usher-iroh] net     | conn ep:JBKZ-N5HV-6VX1-MMQ7
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:XGM2-DQV0-1JZV-ZWPE
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:usher:assign)]
+[OK   ] [usher-iroh] append  | lens usher:assign -> cc842c4e
+[DEBUG] [usher-iroh] net     | conn ep:7BFY-3K3W-P5WE-5YVS
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:RHZA-PBZV-M0KM-1X2D
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:key:grant)]
+[OK   ] [usher-iroh] append  | lens key:grant -> 973b232f
+[DEBUG] [usher-iroh] net     | conn ep:VV6J-M54H-Q77X-1NCV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:VB6B-F42M-5WNH-DH5R
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:usher:assign)]
+[OK   ] [usher-iroh] append  | lens usher:assign -> eac2acca
+[DEBUG] [usher-iroh] net     | conn ep:9VXG-APTG-WFTP-0YST
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:SHA9-85SM-8QAP-1N5Y
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:key:grant)]
+[OK   ] [usher-iroh] append  | lens key:grant -> b3c022f4
+[DEBUG] [usher-iroh] net     | conn ep:3NV4-6J7G-F24W-8RDZ
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:D8A9-J0FR-QPB6-4RM3
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:usher:assign)]
+[OK   ] [usher-iroh] append  | lens usher:assign -> 3c7038d3
+[DEBUG] [usher-iroh] net     | conn ep:4QNF-BRVW-EBZF-9JNX
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:5QYP-6FEC-CQHM-5H4F
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:key:grant)]
+[OK   ] [usher-iroh] append  | lens key:grant -> 1f317c04
+[DEBUG] [usher-iroh] net     | conn ep:WX5J-ZNV5-HVGR-VM9Q
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:X05X-TA9K-C3WS-73CG
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:usher:assign)]
+[OK   ] [usher-iroh] append  | lens usher:assign -> c16098d5
+[DEBUG] [usher-iroh] net     | conn ep:A421-65W1-042D-1FZX
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:E2ET-5HST-TH5N-EQ4V
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lens:default)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:lens:default)]
+[OK   ] [usher-iroh] append  | lens lens:default -> 8baa1315
+[DEBUG] [usher-iroh] net     | conn ep:7HE8-BKSQ-2FEX-Z4F1
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:C0Z9-3ZTE-JYGD-XPV4
+[INFO ] [usher-iroh] rpc     | 1 req [usher(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(value:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:value:set)]
+[OK   ] [usher-iroh] append  | lens value:set -> e99aec8c
+[DEBUG] [usher-iroh] net     | conn ep:68WR-P9W0-BDWS-Y3J8
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:5N29-4JGX-V3G0-23WG
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(lens:alias:set)]
+[OK   ] [usher-iroh] append  | lens alias:set -> d8207f77
+[DEBUG] [usher-iroh] net     | conn ep:SB4R-7QG8-7TPW-BV6F
+[DEBUG] [usher-iroh] net     | conn ep:SB4R-7QG8-7TPW-BV6F
+[DEBUG] [usher-iroh] net     | conn ep:SB4R-7QG8-7TPW-BV6F
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]

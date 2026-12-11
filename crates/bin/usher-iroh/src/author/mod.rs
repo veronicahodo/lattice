@@ -1,5 +1,5 @@
 use anyhow::Result;
-use comms::chatter::{ChatterResponse, ChatterResponseType};
+use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
 use key::enclave::Enclave;
 use lattice::rhex::{check::CheckStatus, intent::RhexIntent};
 

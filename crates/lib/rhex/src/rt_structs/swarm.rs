@@ -1,10 +1,6 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
-use crate::web::{
-    FromWeb, ToWeb, WebField, WebFieldKind, WebFormItem, WebPanel, WebWidget, WebWidth,
-};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -98,130 +94,6 @@ pub struct SwarmNodeStatus {
     pub updated_at: u64,
 }
 
-impl ToWeb for SwarmBootstrapConfig {
-    fn to_web_form(&self) -> Vec<WebFormItem> {
-        let (medium, mode, amount) = match &self.storage_share {
-            Some(s) => match s.allocation {
-                ShareAllocation::FixedBytes { bytes } => (
-                    if s.medium == StorageMedium::Ram { "ram" } else { "disk" },
-                    "fixed_bytes",
-                    bytes as f64,
-                ),
-                ShareAllocation::Percent { percent } => (
-                    if s.medium == StorageMedium::Ram { "ram" } else { "disk" },
-                    "percent",
-                    percent as f64,
-                ),
-            },
-            None => ("disk", "percent", 10.0),
-        };
-        vec![WebFormItem::Panel(
-            WebPanel::new(
-                "Swarm Bootstrap Config",
-                vec![
-                    WebFormItem::Field(
-                        WebField::new("swarm_scope", "Swarm Scope", WebFieldKind::Text, json!(self.swarm_scope))
-                            .with_width(WebWidth::Half),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("role", "Node Role", WebFieldKind::Text, json!(self.role.clone().unwrap_or_else(|| "usher".to_string())))
-                            .with_width(WebWidth::Half),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("medium", "Storage Medium", WebFieldKind::Text, json!(medium))
-                            .with_widget(WebWidget::Select {
-                                options: vec![
-                                    ("disk".to_string(), "Mass Storage (Disk)".to_string()),
-                                    ("ram".to_string(), "RAM (Diskless)".to_string()),
-                                ],
-                            })
-                            .with_width(WebWidth::Quarter),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("alloc_mode", "Allocation Mode", WebFieldKind::Text, json!(mode))
-                            .with_widget(WebWidget::Select {
-                                options: vec![
-                                    ("percent".to_string(), "Percentage (%)".to_string()),
-                                    ("fixed_bytes".to_string(), "Fixed Bytes".to_string()),
-                                ],
-                            })
-                            .with_width(WebWidth::Quarter),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("amount", "Share Amount", WebFieldKind::Number, json!(amount))
-                            .with_width(WebWidth::Half),
-                    ),
-                    WebFormItem::Field(
-                        WebField::new("linked_scopes", "Linked Scopes", WebFieldKind::Json, json!(self.linked_scopes))
-                            .with_widget(WebWidget::TagChips)
-                            .with_width(WebWidth::Full),
-                    ),
-                ],
-            )
-            .with_icon("server"),
-        )]
-    }
-
-    fn empty_web_form() -> Vec<WebFormItem> {
-        SwarmBootstrapConfig {
-            swarm_scope: "swarm.control".to_string(),
-            linked_scopes: vec![],
-            gossip_peers: vec![],
-            storage_share: Some(StorageShareConfig::default()),
-            role: Some("usher".to_string()),
-            labels: vec![],
-            poll_interval_ms: Some(15_000),
-        }
-        .to_web_form()
-    }
-}
-
-impl FromWeb for SwarmBootstrapConfig {
-    fn from_web(val: &Value) -> Result<Self> {
-        if val.get("storage_share").is_some() {
-            return Ok(serde_json::from_value(val.clone())?);
-        }
-        let medium = match val.get("medium").and_then(|v| v.as_str()).unwrap_or("disk") {
-            "ram" => StorageMedium::Ram,
-            _ => StorageMedium::Disk,
-        };
-        let amount = val.get("amount").and_then(|v| v.as_f64()).unwrap_or(10.0);
-        let allocation = match val.get("alloc_mode").and_then(|v| v.as_str()).unwrap_or("percent") {
-            "fixed_bytes" => ShareAllocation::FixedBytes {
-                bytes: amount.max(0.0) as u64,
-            },
-            _ => ShareAllocation::Percent {
-                percent: amount.clamp(0.0, 100.0) as f32,
-            },
-        };
-        Ok(Self {
-            swarm_scope: val
-                .get("swarm_scope")
-                .and_then(|v| v.as_str())
-                .unwrap_or("swarm.control")
-                .to_string(),
-            linked_scopes: val
-                .get("linked_scopes")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default(),
-            gossip_peers: val
-                .get("gossip_peers")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default(),
-            storage_share: Some(StorageShareConfig { medium, allocation }),
-            role: val
-                .get("role")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()),
-            labels: val
-                .get("labels")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default(),
-            poll_interval_ms: val.get("poll_interval_ms").and_then(|v| v.as_u64()),
-        })
-    }
-}
-
 /// Peer entry tracked by an approving usher in the swarm.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SwarmPeerEntry {
@@ -266,9 +138,27 @@ pub struct SwarmJoinClaim {
     #[serde(default)]
     pub invite_secret_b64: String,
     pub proof_hex: String,
-    pub medium: StorageMedium,
-    pub allocation: ShareAllocation,
     pub claimed_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NodeScopeRole {
+    pub scope: String,
+    pub role: String,
+}
+
+/// Authenticated off-chain runtime status returned by `query:node_status` -> `response:node_status`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NodeStatusReport {
+    pub sigil: String,
+    pub node_id: String,
+    pub medium: StorageMedium,
+    pub diskless: bool,
+    pub allocation: ShareAllocation,
+    pub shared_quota_bytes: u64,
+    pub used_bytes: u64,
+    #[serde(default)]
+    pub scopes: Vec<NodeScopeRole>,
 }
 
 pub fn compute_invite_id(invite_secret: &[u8; 32]) -> [u8; 32] {
@@ -309,25 +199,37 @@ pub fn format_lattice_uri(sigil: Option<&[u8; 10]>, scope: &str, id: Option<&str
     }
 }
 
-/// Parses `lattice://[<sigil>:]<scope>/[<id>]`, normalizing scheme, sigil, scope,
+/// Parses `[lattice://][<sigil>:]<scope>[/<id>][::var]`, normalizing scheme, sigil, scope,
 /// `@alias`, and hex IDs to lowercase while preserving `base64:` payload case.
+/// Rejects legacy `rhex://` URIs.
 pub fn parse_lattice_uri(uri: &str) -> Result<ParsedLatticeUri> {
     let trimmed = uri.trim();
-    let rest = if let Some(r) = trimmed.get(..10).filter(|p| p.eq_ignore_ascii_case("lattice://")) {
-        let _ = r;
+    if trimmed.is_empty() {
+        anyhow::bail!("Empty Lattice URI");
+    }
+    if trimmed.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("rhex://")) {
+        anyhow::bail!("Invalid Lattice URI '{uri}': 'rhex://' is no longer valid; use 'lattice://' or omit the scheme");
+    }
+    let rest = if trimmed.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("lattice://")) {
         &trimmed[10..]
-    } else if trimmed.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("rhex://")) {
-        &trimmed[7..]
+    } else if trimmed.contains("://") {
+        anyhow::bail!("Invalid Lattice URI '{uri}'; expected [lattice://][<sigil>:]<scope>[/<id>]");
     } else {
-        anyhow::bail!("Invalid Lattice URI '{uri}'; expected lattice://[<sigil>:]<scope>/[<id>]");
+        trimmed
     };
 
-    let (head, raw_id) = match rest.split_once('/') {
+    // Strip optional `::var.name` suffix before parsing scope/id
+    let without_var = match rest.split_once("::") {
+        Some((before, _var)) => before,
+        None => rest,
+    };
+
+    let (head, raw_id) = match without_var.split_once('/') {
         Some((h, id_part)) => {
             let clean_id = id_part.trim();
             (h, if clean_id.is_empty() { None } else { Some(clean_id) })
         }
-        None => (rest, None),
+        None => (without_var, None),
     };
 
     let (sigil, raw_scope) = match head.split_once(':') {

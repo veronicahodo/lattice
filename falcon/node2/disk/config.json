@@ -1,0 +1,24 @@
+{
+  "auto_approve": false,
+  "bind": "0.0.0.0",
+  "bootstrap": "./falcon/node2/disk/bootstrap/",
+  "bootstrap_scope": "swarm",
+  "bootstrap_usher": "0lwO7Wi6op8tayho_G06-YbCMptgdI__3VefFXiKJO4",
+  "config": "./falcon/node2/disk/config.json",
+  "enclave": "./falcon/node2/disk/keys/",
+  "i_am": "./falcon/node2/disk/iam.cbor",
+  "port": 1984,
+  "root": "./falcon/node2/disk/",
+  "scopes": "./falcon/node2/disk/scopes/",
+  "storage_share": {
+    "allocation": {
+      "mode": "percent",
+      "percent": 15.0
+    },
+    "medium": "disk"
+  },
+  "trans_registry": "./falcon/node2/disk/trans.cbor",
+  "trans_store": "./falcon/node2/disk/trans/",
+  "usher_key": "r00t-1ctz-mnv8-kqkz",
+  "usher_map": "./falcon/node2/disk/ushers.cbor"
+}

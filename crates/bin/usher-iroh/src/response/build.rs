@@ -1,5 +1,5 @@
 use anyhow::Result;
-use comms::chatter::{ChatterResponse, ChatterResponseType};
+use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
 use lattice::Rhex;
 
 pub fn build_response(

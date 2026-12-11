@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use anyhow::{Result, bail};
 use axum::{
     Json,
@@ -7,7 +9,7 @@ use axum::{
     response::Response,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::{
+use lattice::comms::{
     BLOB_PROTOCOL,
     blob::{BlobStreamReply, BlobStreamRequest, read_cbor_frame, write_cbor_frame},
 };
@@ -31,12 +33,31 @@ pub struct PostBlobQuery {
     pub rt: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct PostBlobResponse {
-    pub hash: String,
-    pub hash_hex: String,
-    pub size: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlobUploadStatus {
+    Uploading,
+    Complete,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BlobUploadJob {
+    pub job_id: String,
+    pub status: BlobUploadStatus,
+    pub bytes_sent: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash_hex: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mime: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing)]
+    pub updated_ms: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,13 +66,21 @@ pub struct GetBlobQuery {
     pub as_key: Option<String>,
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// `POST /blob?scope=...&mime=...&as_key=...`
-/// Streams request body directly to `default_usher` over `rhex-blob/v1` without buffering in RAM.
+/// Validates auth and opens the `rhex-blob/v1` push stream, then offloads body streaming
+/// to a background task and returns `202 Accepted` with `{ job_id, status: "uploading" }`.
 pub async fn post_blob(
     State(state): State<GatewayState>,
     Query(q): Query<PostBlobQuery>,
     body: Body,
-) -> Result<Json<PostBlobResponse>, GatewayError> {
+) -> Result<(StatusCode, Json<BlobUploadJob>), GatewayError> {
     let author_sigil = resolve_author_sigil(q.as_key.as_deref(), &state.enclave).await?;
 
     let mut intent = RhexIntent::new();
@@ -100,37 +129,93 @@ pub async fn post_blob(
         ));
     }
 
-    let mut stream = body.into_data_stream();
-    while let Some(chunk_res) = stream.next().await {
-        let chunk = chunk_res.map_err(|e| GatewayError::BadRequest(format!("Stream read error: {e}")))?;
-        if !chunk.is_empty() {
-            send.write_all(&chunk)
-                .await
-                .map_err(|e| GatewayError::Internal(format!("Blob write error: {e}")))?;
+    let job_id = format!("blob_{}_{:08x}", now_ms(), rand::random::<u32>());
+    let initial_job = BlobUploadJob {
+        job_id: job_id.clone(),
+        status: BlobUploadStatus::Uploading,
+        bytes_sent: 0,
+        hash: None,
+        hash_hex: None,
+        size: None,
+        mime: q.mime.clone(),
+        error: None,
+        updated_ms: now_ms(),
+    };
+
+    {
+        let mut jobs = state.blob_jobs.write().await;
+        let cutoff = now_ms().saturating_sub(3_600_000);
+        jobs.retain(|_, j| j.status == BlobUploadStatus::Uploading || j.updated_ms >= cutoff);
+        jobs.insert(job_id.clone(), initial_job.clone());
+    }
+
+    let jobs_bg = state.blob_jobs.clone();
+    let job_id_bg = job_id.clone();
+    let mime_bg = q.mime;
+    tokio::spawn(async move {
+        let mut stream = body.into_data_stream();
+        let mut bytes_sent: u64 = 0;
+
+        let upload_res: Result<BlobStreamReply> = async {
+            while let Some(chunk_res) = stream.next().await {
+                let chunk = chunk_res.map_err(|e| anyhow::anyhow!("Stream read error: {e}"))?;
+                if !chunk.is_empty() {
+                    send.write_all(&chunk)
+                        .await
+                        .map_err(|e| anyhow::anyhow!("Blob write error: {e}"))?;
+                    bytes_sent = bytes_sent.saturating_add(chunk.len() as u64);
+                    if let Ok(mut jobs) = jobs_bg.try_write()
+                        && let Some(j) = jobs.get_mut(&job_id_bg)
+                    {
+                        j.bytes_sent = bytes_sent;
+                        j.updated_ms = now_ms();
+                    }
+                }
+            }
+            send.finish()
+                .map_err(|e| anyhow::anyhow!("Blob finish error: {e}"))?;
+            let done: BlobStreamReply = read_cbor_frame(&mut recv).await?;
+            if !done.ok {
+                bail!("{}", done.error.unwrap_or_else(|| "Blob push failed".into()));
+            }
+            Ok(done)
         }
-    }
-    send.finish()
-        .map_err(|e| GatewayError::Internal(format!("Blob finish error: {e}")))?;
+        .await;
 
-    let done: BlobStreamReply = read_cbor_frame(&mut recv)
-        .await
-        .map_err(|e| GatewayError::Internal(e.to_string()))?;
-    if !done.ok {
-        return Err(GatewayError::Internal(
-            done.error.unwrap_or_else(|| "Blob push failed".into()),
-        ));
-    }
-    let hash = done
-        .hash
-        .ok_or_else(|| GatewayError::Internal("Missing hash from usher".into()))?;
-    let size = done.size.unwrap_or(0);
+        let mut jobs = jobs_bg.write().await;
+        if let Some(j) = jobs.get_mut(&job_id_bg) {
+            j.bytes_sent = bytes_sent;
+            j.updated_ms = now_ms();
+            match upload_res {
+                Ok(done) => {
+                    j.status = BlobUploadStatus::Complete;
+                    j.hash = done.hash.map(|h| URL_SAFE_NO_PAD.encode(h));
+                    j.hash_hex = done.hash.map(hex::encode);
+                    j.size = done.size.or(Some(bytes_sent));
+                    j.mime = done.mime.or(mime_bg);
+                }
+                Err(e) => {
+                    j.status = BlobUploadStatus::Failed;
+                    j.error = Some(e.to_string());
+                }
+            }
+        }
+    });
 
-    Ok(Json(PostBlobResponse {
-        hash: URL_SAFE_NO_PAD.encode(hash),
-        hash_hex: hex::encode(hash),
-        size,
-        mime: done.mime.or(q.mime),
-    }))
+    Ok((StatusCode::ACCEPTED, Json(initial_job)))
+}
+
+/// `GET /blob/status/{job_id}` -> Polls background blob upload progress and final hash.
+pub async fn get_blob_status(
+    Path(job_id): Path<String>,
+    State(state): State<GatewayState>,
+) -> Result<Json<BlobUploadJob>, GatewayError> {
+    let jobs = state.blob_jobs.read().await;
+    let job = jobs
+        .get(&job_id)
+        .cloned()
+        .ok_or_else(|| GatewayError::NotFound(format!("Upload job '{job_id}' not found")))?;
+    Ok(Json(job))
 }
 
 /// `GET /blob/{ticket}?scope=...&as_key=...`
@@ -148,7 +233,7 @@ pub async fn get_blob(
     let author_sigil = resolve_author_sigil(q.as_key.as_deref(), &state.enclave).await?;
     let author_pk = resolve_author_endpoint(&author_sigil, &state.enclave).await?;
 
-    let token = comms::blob::fetch_blob_cap_token(
+    let token = lattice::comms::blob::fetch_blob_cap_token(
         &state.client,
         &state.blob_token_cache,
         &state.enclave,
@@ -161,7 +246,7 @@ pub async fn get_blob(
     .await
     .map_err(|e| GatewayError::BadRequest(format!("Blob token denied: {e}")))?;
 
-    let (total_size, mime_opt) = comms::blob::query_blob_head(
+    let (total_size, mime_opt) = lattice::comms::blob::query_blob_head(
         &state.client.endpoint,
         &state.enclave,
         state.default_usher,
@@ -187,14 +272,14 @@ pub async fn get_blob(
     let content_type = mime_opt.unwrap_or_else(|| "application/octet-stream".to_string());
     let peers = vec![state.default_usher];
 
-    let (tx, rx) = mpsc::channel::<Result<Vec<u8>, std::io::Error>>(comms::blob::FUNNEL_LOOKAHEAD + 2);
+    let (tx, rx) = mpsc::channel::<Result<Vec<u8>, std::io::Error>>(lattice::comms::blob::FUNNEL_LOOKAHEAD + 2);
     if content_len > 0 {
         let ep_bg = state.client.endpoint.clone();
         let enc_bg = state.enclave.clone();
         let scope_bg = scope.clone();
         let token_bg = token.clone();
         tokio::spawn(async move {
-            if let Err(e) = comms::blob::run_sliding_window_funnel(
+            if let Err(e) = lattice::comms::blob::run_sliding_window_funnel(
                 ep_bg,
                 enc_bg,
                 peers,
@@ -284,4 +369,3 @@ fn parse_range_header(hdr: Option<&str>, total_size: u64) -> Result<(bool, u64, 
     }
     Ok((true, start, end))
 }
-

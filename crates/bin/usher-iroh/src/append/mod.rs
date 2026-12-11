@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, bail};
-use comms::chatter::{ChatterResponse, ChatterResponseType};
+use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
 use iroh::PublicKey;
 use key::enclave::Enclave;
 use lattice::{
@@ -13,16 +13,17 @@ use lattice::{
         check::CheckStatus,
         context::RhexContext,
         intent::RhexIntent,
-        signature::{RhexSignature, RhexSignatureType},
+        signature::RhexSignatureType,
     },
 };
 use transform::{descriptor::DescriptorAction, registry::TransformRegistry};
 
 use crate::{
+    access::KeyAccessList,
     append::store::append_disk,
     config::UsherIrohConfig,
     gossip::GossipService,
-    log, request,
+    log, query,
     server::appstate::DelayTracker,
     storage::StorageRuntime,
     swarm::SwarmRegistry,
@@ -31,6 +32,86 @@ use crate::{
 };
 
 pub mod store;
+
+
+pub async fn submit_query_rhex(
+    remote_pk: PublicKey,
+    config: &UsherIrohConfig,
+    rhex: &Rhex,
+    lattice: &Lattice,
+    enclave: &Enclave,
+    storage: &StorageRuntime,
+    delay_tracker: &DelayTracker,
+    access_list: &KeyAccessList,
+    blob_store: &std::sync::Arc<tokio::sync::RwLock<lattice::blobstore::BlobStore>>,
+) -> Result<ChatterResponse> {
+    if !Rhex::is_valid_scope_name(&rhex.intent.scope) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidScope(
+                rhex.intent.scope.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
+    if !Rhex::is_valid_rt(&rhex.intent.rt) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidRt(
+                rhex.intent.rt.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
+    if !is_query(rhex) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::UnknownQuery(rhex.intent.rt.clone()),
+            payload: vec![],
+        });
+    }
+    if let Err(sig_err) = verify_request_author_sig(rhex, lattice.scopes.get(&rhex.intent.scope)) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![sig_err]),
+            payload: vec![],
+        });
+    }
+    let time = time::get_current_time();
+    if access_list.is_blocked_sigil(&rhex.intent.author, time).is_some() {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::AccessDenied]),
+            payload: vec![],
+        });
+    }
+    if let Some(scope) = lattice.scopes.get(&rhex.intent.scope) {
+        let access = scope.check_rt_access(rhex)?;
+        if access != CheckStatus::Success {
+            return Ok(ChatterResponse {
+                version: 0,
+                response: ChatterResponseType::Rejected(vec![access]),
+                payload: vec![],
+            });
+        }
+        if !access_list.is_whitelisted_sigil(&rhex.intent.author)
+            && let Some(status) = check_delay(scope, &rhex.intent.author, &rhex.intent.rt, time, delay_tracker).await
+        {
+            return Ok(ChatterResponse {
+                version: 0,
+                response: ChatterResponseType::Rejected(vec![status]),
+                payload: vec![],
+            });
+        }
+    }
+    let result = query::process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await?;
+    record_delay(&rhex.intent.scope, &rhex.intent.author, &rhex.intent.rt, time, delay_tracker).await;
+    Ok(ChatterResponse {
+        version: 0,
+        response: ChatterResponseType::Accepted(rhex.intent.get_hash()),
+        payload: result,
+    })
+}
 
 pub async fn submit_rhex(
     remote_pk: PublicKey,
@@ -44,9 +125,64 @@ pub async fn submit_rhex(
     usher_map: &mut UsherMap,
     swarm: &SwarmRegistry,
     delay_tracker: &DelayTracker,
-    blob_store: &std::sync::Arc<tokio::sync::RwLock<blobstore::BlobStore>>,
+    access_list: &std::sync::Arc<tokio::sync::RwLock<KeyAccessList>>,
+    blob_store: &std::sync::Arc<tokio::sync::RwLock<lattice::blobstore::BlobStore>>,
 ) -> Result<ChatterResponse> {
+    if !Rhex::is_valid_scope_name(&rhex.intent.scope) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidScope(
+                rhex.intent.scope.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
+    if !Rhex::is_valid_rt(&rhex.intent.rt) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidRt(
+                rhex.intent.rt.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
     let time = if rhex.intent.rt == "lattice:genesis" { 0 } else { time::get_current_time() };
+
+    if is_access_request(rhex) {
+        if let Err(sig_err) = verify_request_author_sig(rhex, lattice.scopes.get(&rhex.intent.scope)) {
+            return Ok(ChatterResponse {
+                version: 0,
+                response: ChatterResponseType::Rejected(vec![sig_err]),
+                payload: vec![],
+            });
+        }
+        let self_pk = PublicKey::from_bytes(&config.usher_key)?;
+        let self_sigil = enclave
+            .sigil_for_iroh(&self_pk)
+            .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
+        let mut al_guard = access_list.write().await;
+        let result = crate::access::handle_access_request(
+            &remote_pk,
+            rhex,
+            &mut al_guard,
+            &config.access_list,
+            &self_pk,
+            &self_sigil,
+        )?;
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Accepted(rhex.intent.get_hash()),
+            payload: result,
+        });
+    }
+
+    if access_list.read().await.is_blocked_sigil(&rhex.intent.author, time).is_some() {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::AccessDenied]),
+            payload: vec![],
+        });
+    }
 
     if is_transform_request(rhex) {
         if let Err(sig_err) = verify_request_author_sig(rhex, lattice.scopes.get(&rhex.intent.scope)) {
@@ -61,7 +197,7 @@ pub async fn submit_rhex(
             .sigil_for_iroh(&self_pk)
             .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()));
         let result = trans::handle_transform_request(
-            rhex, config, lattice, trans_reg, blob_store, &self_sigil,
+            rhex, config, lattice, trans_reg, blob_store, enclave, &self_sigil,
         )
         .await?;
         return Ok(ChatterResponse {
@@ -91,7 +227,7 @@ pub async fn submit_rhex(
         });
     }
 
-    if rhex.intent.rt.starts_with("query:") {
+    if rhex.intent.rt.starts_with("query:") || rhex.intent.rt == "swarm:node.status" {
         if !is_query(rhex) {
             return Ok(ChatterResponse {
                 version: 0,
@@ -123,7 +259,7 @@ pub async fn submit_rhex(
                 });
             }
         }
-        let result = request::process_request(remote_pk, lattice, rhex, config, enclave, blob_store).await?;
+        let result = query::process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await?;
         if rhex.intent.rt == "lattice:genesis" {
         delay_tracker.write().await.clear();
     }
@@ -157,7 +293,9 @@ pub async fn submit_rhex(
                 payload: vec![],
             });
         }
-        if let Some(delay_err) = check_delay(scope, &rhex.intent.author, &rhex.intent.rt, time, delay_tracker).await {
+        if !access_list.read().await.is_whitelisted_sigil(&rhex.intent.author)
+            && let Some(delay_err) = check_delay(scope, &rhex.intent.author, &rhex.intent.rt, time, delay_tracker).await
+        {
             log::warn(
                 "append",
                 format!(
@@ -174,8 +312,15 @@ pub async fn submit_rhex(
             });
         }
         let is_join_claim = crate::swarm::is_swarm_join_claim_intent(&rhex.intent);
+        let is_actor_usher = scope
+            .ushers_at(time)
+            .ok()
+            .and_then(|u| u.get(&lattice::rhex::rt_structs::usher::UsherRole::Actor).map(|m| m.contains_key(&rhex.intent.usher)))
+            .unwrap_or(false);
         let status = if is_join_claim {
-            if !crate::swarm::verify_inline_author_sig(rhex) {
+            if !is_actor_usher {
+                vec![CheckStatus::NotUsherForThisScope]
+            } else if !crate::swarm::verify_inline_author_sig(rhex) {
                 vec![CheckStatus::SignatureInvalid(0)]
             } else if scope.head != rhex.intent.prev {
                 vec![CheckStatus::PrevHashMismatch { presented: rhex.intent.prev, expected: scope.head }]
@@ -244,9 +389,9 @@ pub async fn submit_rhex(
                     node_id: claim.node_id.clone(),
                     sigil: claim.sigil.clone(),
                     role: invite.role.clone(),
-                    medium: claim.medium,
-                    diskless: claim.medium == lattice::rhex::rt_structs::swarm::StorageMedium::Ram,
-                    allocation: claim.allocation.clone(),
+                    medium: lattice::rhex::rt_structs::swarm::StorageMedium::Disk,
+                    diskless: false,
+                    allocation: lattice::rhex::rt_structs::swarm::ShareAllocation::Percent { percent: 0.0 },
                     total_bytes: 0,
                     available_bytes: 0,
                     shared_quota_bytes: 0,
@@ -265,8 +410,13 @@ pub async fn submit_rhex(
                     }
                 }
                 for ts in target_scopes {
+                    let grant_group = if ts == invite.swarm_scope {
+                        "ushers".to_string()
+                    } else {
+                        "authors".to_string()
+                    };
                     let kg = lattice::rhex::rt_structs::key::RtKeyGrant {
-                        groups: vec!["authors".to_string()],
+                        groups: vec![grant_group],
                         keys: vec![node_sigil],
                         pq_keys: vec![(node_sigil, pq_bytes.clone())],
                         eff: time,
@@ -375,7 +525,8 @@ pub async fn submit_rhex(
         out_intent.usher = self_key;
         let data_opt = if out_data.is_empty() { None } else { Some(out_data) };
         let mut t_rhex = Rhex::build_with(&out_intent, &None, &vec![], &data_opt);
-        sign_and_finalize_as_usher_with_author(&mut t_rhex, enclave, author_sigil, self_key, config)?;
+        let t_scope = lattice.scopes.get(&t_rhex.intent.scope);
+        sign_and_finalize_as_usher_with_author(&mut t_rhex, t_scope, enclave, author_sigil, self_key, config)?;
         let t_time = time::get_current_time();
         let t_head = {
             let Some(sc) = lattice.scopes.get_mut(&t_rhex.intent.scope) else {
@@ -425,7 +576,8 @@ pub async fn submit_rhex(
             .get(&follow_rhex.intent.scope)
             .and_then(|sc| sc.head)
             .or(Some(final_head));
-        sign_and_finalize_as_usher(&mut follow_rhex, enclave, config)?;
+        let f_scope = lattice.scopes.get(&follow_rhex.intent.scope);
+        sign_and_finalize_as_usher(&mut follow_rhex, f_scope, enclave, config)?;
 
         let follow_time = time::get_current_time();
         {
@@ -506,7 +658,8 @@ pub async fn submit_rhex(
                         &vec![],
                         &Some(genesis_data.to_vec()?),
                     );
-                    sign_and_finalize_as_usher_with_author(&mut genesis_rhex, enclave, g_intent.author, self_key, config)?;
+                    let g_scope = lattice.scopes.get(&genesis_rhex.intent.scope);
+                    sign_and_finalize_as_usher_with_author(&mut genesis_rhex, g_scope, enclave, g_intent.author, self_key, config)?;
 
                     if let Some(sub_scope) = lattice.scopes.get_mut(&sc.scope) {
                         sub_scope.process_scope_changes(&genesis_rhex)?;
@@ -543,7 +696,12 @@ pub async fn submit_rhex(
     })
 }
 
-fn sign_and_finalize_as_usher(rhex: &mut Rhex, enclave: &Enclave, config: &UsherIrohConfig) -> Result<()> {
+fn sign_and_finalize_as_usher(
+    rhex: &mut Rhex,
+    scope: Option<&lattice::scope::Scope>,
+    enclave: &Enclave,
+    config: &UsherIrohConfig,
+) -> Result<()> {
     let usher_key = rhex.intent.usher;
     if let Ok(sigil) = enclave.sigil_for_iroh(&usher_key) {
         rhex.intent.author = sigil;
@@ -551,9 +709,11 @@ fn sign_and_finalize_as_usher(rhex: &mut Rhex, enclave: &Enclave, config: &Usher
 
     let author_hash = rhex.get_hash(RhexSignatureType::Author);
     let (is_pq, pk_bytes, author_sig) = enclave.sign_agile(&usher_key, &author_hash)?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
         is_pq,
-        &pk_bytes,
+        pk_bytes,
         author_sig,
         RhexSignatureType::Author,
     ));
@@ -563,18 +723,22 @@ fn sign_and_finalize_as_usher(rhex: &mut Rhex, enclave: &Enclave, config: &Usher
 
     let usher_hash = rhex.get_hash(RhexSignatureType::Usher);
     let (is_pq, pk_bytes, usher_sig) = enclave.sign_agile(&usher_key, &usher_hash)?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
         is_pq,
-        &pk_bytes,
+        pk_bytes,
         usher_sig,
         RhexSignatureType::Usher,
     ));
 
     let quorum_hash = rhex.get_hash(RhexSignatureType::Quorum(at));
     let (is_pq, pk_bytes, quorum_sig) = enclave.sign_agile(&usher_key, &quorum_hash)?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
         is_pq,
-        &pk_bytes,
+        pk_bytes,
         quorum_sig,
         RhexSignatureType::Quorum(at),
     ));
@@ -586,14 +750,25 @@ fn sign_and_finalize_as_usher(rhex: &mut Rhex, enclave: &Enclave, config: &Usher
 fn is_transform_request(rhex: &Rhex) -> bool {
     matches!(
         rhex.intent.rt.as_str(),
-        "request:transform_install" | "request:transform_unload" | "request:transform_list"
+        "request:transform.install" | "request:transform.unload" | "request:transform.list"
+    )
+}
+
+fn is_access_request(rhex: &Rhex) -> bool {
+    matches!(
+        rhex.intent.rt.as_str(),
+        "request:access.block"
+            | "request:access.unblock"
+            | "request:access.whitelist"
+            | "request:access.unwhitelist"
+            | "request:access.list"
     )
 }
 
 fn is_swarm_request(rhex: &Rhex) -> bool {
     matches!(
         rhex.intent.rt.as_str(),
-        "request:swarm_join" | "request:swarm_nodes" | "request:swarm_approve"
+        "request:swarm.join" | "request:swarm.nodes" | "request:swarm.approve" | "request:swarm.kick"
     )
 }
 
@@ -603,46 +778,55 @@ fn is_query(rhex: &Rhex) -> bool {
         "query:data",
         "query:policy",
         "query:head",
+        "query:heads",
         "query:lineage",
-        "query:blob_token",
+        "query:blob.token",
         "query:blob",
+        "swarm:node.status",
     ];
     query_types.contains(&rhex.intent.rt.as_str())
 }
 
 fn sign_and_finalize_as_usher_with_author(
     rhex: &mut Rhex,
+    scope: Option<&lattice::scope::Scope>,
     enclave: &Enclave,
     author_sigil: [u8; 10],
     usher_key: PublicKey,
     config: &UsherIrohConfig,
 ) -> Result<()> {
-    let use_inline = rhex.intent.rt == "scope:genesis" || rhex.intent.rt == "lattice:genesis";
-
     let author_hash = rhex.get_hash(RhexSignatureType::Author);
     let (a_pq, a_pk, author_sig) = enclave.sign_agile_sigil(&author_sigil, &author_hash)?;
-    rhex.sigs.push(if use_inline {
-        RhexSignature::from_agile_inline(a_pq, a_pk, author_sig, RhexSignatureType::Author)
-    } else {
-        RhexSignature::from_agile_sigil(a_pq, &a_pk, author_sig, RhexSignatureType::Author)
-    });
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
+        a_pq,
+        a_pk,
+        author_sig,
+        RhexSignatureType::Author,
+    ));
 
     let at = time::get_current_time();
     rhex.context = Some(RhexContext { at, s: config.build_context_spatial() });
 
     let usher_hash = rhex.get_hash(RhexSignatureType::Usher);
     let (u_pq, u_pk, usher_sig) = enclave.sign_agile(&usher_key, &usher_hash)?;
-    rhex.sigs.push(if use_inline {
-        RhexSignature::from_agile_inline(u_pq, u_pk, usher_sig, RhexSignatureType::Usher)
-    } else {
-        RhexSignature::from_agile_sigil(u_pq, &u_pk, usher_sig, RhexSignatureType::Usher)
-    });
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
+        u_pq,
+        u_pk,
+        usher_sig,
+        RhexSignatureType::Usher,
+    ));
 
     let quorum_hash = rhex.get_hash(RhexSignatureType::Quorum(at));
     let (q_pq, q_pk, quorum_sig) = enclave.sign_agile(&usher_key, &quorum_hash)?;
-    rhex.sigs.push(RhexSignature::from_agile_sigil(
+    rhex.sigs.push(crate::usher::sign::make_agile_sig(
+        scope,
+        &rhex.intent.rt,
         q_pq,
-        &q_pk,
+        q_pk,
         quorum_sig,
         RhexSignatureType::Quorum(at),
     ));

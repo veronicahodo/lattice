@@ -1,11 +1,22 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Result;
-pub use scope;
-pub use scope::rhex;
-pub use scope::rhex::Rhex;
-use scope::rhex::data::RhexData;
-pub use usher;
+
+pub use key;
+pub use rhex;
+pub use time;
+pub use transform;
+
+pub mod blobstore;
+pub mod comms;
+pub mod iam;
+pub mod processor;
+pub mod scope;
+pub mod usher;
+pub mod util;
+pub mod web;
+pub use crate::scope::rhex::Rhex;
+use crate::scope::rhex::data::RhexData;
 
 pub mod bootstrap;
 pub mod handlers;
@@ -13,11 +24,12 @@ pub mod lineage;
 pub mod startup;
 
 pub struct Lattice {
-    pub scopes: HashMap<String, scope::Scope>,
-    pub ushers: usher::UsherMap,
+    pub scopes: HashMap<String, crate::scope::Scope>,
+    pub ushers: crate::usher::UsherMap,
     pub gt: u64,
     pub lineage_cache: std::sync::RwLock<HashMap<String, lineage::LineageReport>>,
     pub lineage_proofs: HashMap<String, lineage::PinnedScopeAnchor>,
+    pub pq_key_pool: HashMap<[u8; 10], Arc<[u8]>>,
 }
 
 impl Lattice {
@@ -36,14 +48,24 @@ impl Lattice {
             gt: 0,
             lineage_cache: std::sync::RwLock::new(HashMap::new()),
             lineage_proofs: HashMap::new(),
+            pq_key_pool: HashMap::new(),
         }
     }
 
-    pub fn add_scope(&mut self, scope: &scope::Scope) {
-        self.scopes.insert(scope.name.clone(), scope.clone());
+    pub fn add_scope(&mut self, scope: &crate::scope::Scope) {
+        let mut s = scope.clone();
+        s.dedupe_pq_keys_from(&mut self.pq_key_pool);
+        self.scopes.insert(s.name.clone(), s);
     }
 
-    pub fn add_usher(&mut self, usher: usher::Usher) {
+    /// Re-interns any newly pinned PQ keys in `scope_name` against `self.pq_key_pool`.
+    pub fn dedupe_scope_keys(&mut self, scope_name: &str) {
+        if let Some(sc) = self.scopes.get_mut(scope_name) {
+            sc.dedupe_pq_keys_from(&mut self.pq_key_pool);
+        }
+    }
+
+    pub fn add_usher(&mut self, usher: crate::usher::Usher) {
         self.ushers.insert(usher.pk, usher);
     }
 
@@ -55,6 +77,7 @@ impl Lattice {
             c.clear();
         }
         self.lineage_proofs.clear();
+        self.pq_key_pool.clear();
     }
 
     pub fn process_lattice_changes(

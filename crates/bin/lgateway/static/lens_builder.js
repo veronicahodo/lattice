@@ -79,7 +79,7 @@
       widgetType: wType,
       label: entry.label || entry.bind || "Control",
       icon: entry.icon || w.icon || "",
-      bind: entry.bind || (entry.scope ? `lattice://${entry.scope}#` : ""),
+      bind: entry.bind || (entry.scope ? `${entry.scope}::` : ""),
       width: entry.width || w.width || "quarter",
       default_value: entry.default_value,
       tone: entry.tone || w.tone || "normal",
@@ -398,7 +398,7 @@
     } else if (!isContainer) {
       extraHtml = `
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="block text-xs lg-muted mb-1">Bind Key (or lattice://{scope}.sub#key)</label><input id="cfgBind" class="lg-input mono" value="${n.bind || ""}"/></div>
+          <div><label class="block text-xs lg-muted mb-1">Bind (::var, .sub::var, scope::var, scope/id::var)</label><input id="cfgBind" class="lg-input mono" value="${n.bind || ""}"/></div>
           <div><label class="block text-xs lg-muted mb-1">Width</label>
             <select id="cfgWidth" class="lg-input mono">
               ${["sixth", "quarter", "half", "full"].map((w) => `<option value="${w}" ${n.width === w ? "selected" : ""}>${w}</option>`).join("")}

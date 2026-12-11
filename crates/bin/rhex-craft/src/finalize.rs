@@ -1,7 +1,7 @@
 use std::fs;
 
 use anyhow::Result;
-use scope::rhex::Rhex;
+use lattice::scope::rhex::Rhex;
 
 pub fn finalize(input: String, output: String, use_curr: bool) -> Result<()> {
     let file = fs::read(input)?;

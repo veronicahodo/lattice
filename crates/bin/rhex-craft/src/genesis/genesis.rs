@@ -3,7 +3,7 @@ use std::time;
 use anyhow::Result;
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use scope::rhex::{
+use lattice::scope::rhex::{
     self,
     context::RhexContext,
     data::RhexData,
@@ -35,7 +35,7 @@ pub fn genesis(key: &[u8; 32], enclave: &Enclave, output: &String) -> Result<[u8
     // Build intent
     rhex.intent.prev = None;
     rhex.intent.scope = "".to_string();
-    rhex.intent.author = enclave.sigil_for_iroh(&key_conv).unwrap_or_else(|_| scope::rhex::signature::sigil_bytes_for_pk(key_conv.as_bytes()));
+    rhex.intent.author = enclave.sigil_for_iroh(&key_conv).unwrap_or_else(|_| lattice::scope::rhex::signature::sigil_bytes_for_pk(key_conv.as_bytes()));
     rhex.intent.usher = key_conv.clone();
     rhex.intent.rt = "lattice:genesis".to_string();
     rhex.intent.schema = None;

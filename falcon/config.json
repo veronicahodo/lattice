@@ -1,0 +1,14 @@
+{
+  "config": "./falcon/config.json",
+  "bind": "127.0.0.1",
+  "root": "./falcon/",
+  "enclave": "./falcon/keys/",
+  "usher_key": "h0d0-wq7v-s2ss-9at7",
+  "i_am": "./falcon/iam.cbor",
+  "scopes": "./falcon/scopes/",
+  "usher_map": "./falcon/ushers.cbor",
+  "trans_registry": "./falcon/trans.cbor",
+  "trans_store": "./falcon/trans/",
+  "bootstrap": "./falcon/bootstrap/",
+  "auto_approve": true
+}

@@ -42,53 +42,52 @@
   }
 
   function parseLatticeTarget(href, currentScope = "") {
-    const raw = (href || "").trim();
+    let raw = (href || "").trim();
     if (!raw) return null;
+    if (/^rhex:\/\//i.test(raw)) return null;
 
     // External non-Lattice protocol check (e.g. https:, http:, ftp:, mailto:)
     const protoMatch = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/);
-    if (protoMatch) {
+    if (protoMatch && !raw.startsWith("::")) {
       const proto = protoMatch[1].toLowerCase();
-      if (proto !== "rhex" && proto !== "base64" && proto !== "hex" && proto !== "blob" && proto !== "iroh") {
+      if (proto !== "lattice" && proto !== "base64" && proto !== "hex" && proto !== "blob" && proto !== "iroh") {
         return { external: true, url: raw };
       }
     }
 
-    if (raw.startsWith("lattice://") || raw.startsWith("rhex://")) {
-      const rest = raw.slice(7);
-      const slashIdx = rest.indexOf("/");
-      if (slashIdx === -1) {
-        return { external: false, scope: resolveScopeWildcard(rest, currentScope), id: null };
-      }
-      const scopePart = rest.slice(0, slashIdx);
-      const idPart = rest.slice(slashIdx + 1);
-      return {
-        external: false,
-        scope: resolveScopeWildcard(scopePart, currentScope),
-        id: classifyIdentifier(idPart),
-      };
+    if (/^lattice:\/\//i.test(raw)) {
+      raw = raw.slice(10);
     }
 
-    // Relative sub-scope (.feed or .feed/@alias)
-    if (raw.startsWith(".")) {
-      const slashIdx = raw.indexOf("/");
-      if (slashIdx === -1) {
-        return { external: false, scope: resolveScopeWildcard(raw, currentScope), id: null };
-      }
-      return {
-        external: false,
-        scope: resolveScopeWildcard(raw.slice(0, slashIdx), currentScope),
-        id: classifyIdentifier(raw.slice(slashIdx + 1)),
-      };
+    // Extract optional ::var.name suffix
+    let varName = null;
+    const dblColon = raw.indexOf("::");
+    if (dblColon !== -1) {
+      varName = raw.slice(dblColon + 2).trim() || null;
+      raw = raw.slice(0, dblColon).trim();
+    }
+
+    if (!raw) {
+      return { external: false, scope: (currentScope || "").trim(), id: null, varName };
     }
 
     // Shorthand identifier in current scope: @alias, base64:..., hex:..., or bare hex
     if (raw.startsWith("@") || raw.startsWith("base64:") || raw.startsWith("hex:") || /^[0-9a-fA-F]{6,}$/.test(raw)) {
-      return { external: false, scope: (currentScope || "").trim(), id: classifyIdentifier(raw) };
+      return { external: false, scope: (currentScope || "").trim(), id: classifyIdentifier(raw), varName };
     }
 
-    // Otherwise treat as scope name (with wildcard support)
-    return { external: false, scope: resolveScopeWildcard(raw, currentScope), id: null };
+    const slashIdx = raw.indexOf("/");
+    if (slashIdx === -1) {
+      return { external: false, scope: resolveScopeWildcard(raw, currentScope), id: null, varName };
+    }
+    const scopePart = raw.slice(0, slashIdx);
+    const idPart = raw.slice(slashIdx + 1);
+    return {
+      external: false,
+      scope: scopePart ? resolveScopeWildcard(scopePart, currentScope) : (currentScope || "").trim(),
+      id: classifyIdentifier(idPart),
+      varName,
+    };
   }
 
   function renderLinkPill(label, target) {
@@ -97,11 +96,14 @@
     }
     const sc = target.scope || "";
     const idRaw = target.id ? target.id.raw : "";
-    const title = idRaw ? `lattice://${sc || "-root-"}/${idRaw}` : `lattice://${sc || "-root-"}`;
-    const badge = target.id
+    const varName = target.varName || "";
+    const title = `lattice://${sc || "-root-"}${idRaw ? `/${idRaw}` : ""}${varName ? `::${varName}` : ""}`;
+    const badge = varName
+      ? `<span class="opacity-75 text-[10px] ml-1">::${esc(varName)}</span>`
+      : target.id
       ? `<span class="opacity-75 text-[10px] ml-1">${esc(target.id.kind)}</span>`
       : "";
-    return `<button type="button" data-markrhex-link data-mr-scope="${esc(sc)}" data-mr-id="${esc(idRaw)}" title="${esc(title)}"
+    return `<button type="button" data-markrhex-link data-mr-scope="${esc(sc)}" data-mr-id="${esc(idRaw)}" data-mr-var="${esc(varName)}" title="${esc(title)}"
       class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded mono text-[11px] font-medium cursor-pointer hover:opacity-90 align-baseline"
       style="background:var(--lg-surface-hover);border:var(--lg-bw) solid var(--lg-accent);color:var(--lg-accent)">⬢ ${esc(label)}${badge}</button>`;
   }
@@ -126,11 +128,24 @@
     } else if (raw.startsWith("iroh:")) {
       imgUrl = `/blob/${encodeURIComponent(raw.slice(5))}`;
       isBlob = true;
-    } else if (raw.startsWith("lattice://blob/") || raw.startsWith("rhex://blob/")) {
-      imgUrl = `/blob/${encodeURIComponent(raw.slice(12))}`;
+    } else if (/^lattice:\/\/blob\//i.test(raw)) {
+      imgUrl = `/blob/${encodeURIComponent(raw.slice(15))}`;
       isBlob = true;
     } else if (raw.startsWith("/blob/")) {
       isBlob = true;
+    } else if (!/^https?:\/\//i.test(raw) && !raw.startsWith("data:") && !/^rhex:\/\//i.test(raw)) {
+      const target = parseLatticeTarget(raw, currentScope);
+      if (target && !target.external) {
+        const sc = target.scope || "";
+        const idRaw = target.id ? target.id.raw : "";
+        const varName = target.varName || "";
+        return `
+          <figure class="my-2 inline-block lg-surface-alt p-2 rounded-lg max-w-full" data-mr-img-scope="${esc(sc)}" data-mr-img-id="${esc(idRaw)}" data-mr-img-var="${esc(varName)}" data-mr-blob-q="${esc(blobQuery)}">
+            <img alt="${esc(alt)}" class="max-h-56 rounded object-contain hidden" />
+            <div class="text-[11px] lg-muted mono px-2 py-3" data-mr-img-status>Loading ${esc(sc || "-root-")}${idRaw ? `/${esc(idRaw)}` : ""}${varName ? `::${esc(varName)}` : ""}...</div>
+            ${alt ? `<figcaption class="text-[10px] lg-muted mono mt-1">${esc(alt)}</figcaption>` : ""}
+          </figure>`;
+      }
     }
     if (isBlob && blobQuery && !imgUrl.includes("?")) {
       imgUrl = `${imgUrl}?${blobQuery}`;
@@ -301,6 +316,49 @@
           });
         }
       });
+    });
+
+    container.querySelectorAll("[data-mr-img-scope]").forEach(async (fig) => {
+      const sc = fig.dataset.mrImgScope || "";
+      const id = fig.dataset.mrImgId || "";
+      const varName = fig.dataset.mrImgVar || "";
+      const bq = fig.dataset.mrBlobQ || "";
+      const img = fig.querySelector("img");
+      const status = fig.querySelector("[data-mr-img-status]");
+      const Shell = global.LGateway?.Shell;
+      if (!Shell?.apiPost || !img) return;
+      try {
+        const res = await Shell.apiPost(`/scope/${encodeURIComponent(sc || "-root-")}`, {
+          scope: sc,
+          identifiers: id && id.toLowerCase() !== "@latest" ? [id] : [],
+          as_key: Shell.state?.browsingKey || null,
+        });
+        const items = res.rhex || [];
+        const target = items[items.length - 1];
+        let ticket = "";
+        if (target) {
+          if (varName && target.data_view?.json && target.data_view.json[varName]) {
+            ticket = String(target.data_view.json[varName]);
+          } else if (target.data_view?.ticket) {
+            ticket = String(target.data_view.ticket);
+          } else if (target.data_view?.json?.ticket) {
+            ticket = String(target.data_view.json.ticket);
+          }
+        }
+        if (!ticket) {
+          if (status) status.textContent = "Image record not found";
+          return;
+        }
+        let url = ticket.startsWith("/") || ticket.startsWith("http") || ticket.startsWith("data:")
+          ? ticket
+          : `/blob/${encodeURIComponent(ticket)}`;
+        if (url.startsWith("/blob/") && bq && !url.includes("?")) url = `${url}?${bq}`;
+        img.src = url;
+        img.classList.remove("hidden");
+        status?.remove();
+      } catch (e) {
+        if (status) status.textContent = `Failed to load image: ${e.message}`;
+      }
     });
   }
 

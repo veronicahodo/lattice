@@ -1,10 +1,10 @@
 use std::{collections::HashMap, path::Path};
 
 use anyhow::{Result, bail};
-pub use scope::rhex::rt_structs::scope::{
+pub use crate::scope::rhex::rt_structs::scope::{
     LineageHop, LineageReport, RtScopeCreate, RtScopeGenesis,
 };
-use scope::rhex::{Rhex, check::CheckStatus, data::RhexData};
+use crate::scope::rhex::{Rhex, check::CheckStatus, data::RhexData};
 use serde::{Deserialize, Serialize};
 
 use crate::Lattice;
@@ -299,7 +299,7 @@ impl Lattice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scope::{
+    use crate::scope::{
         Scope,
         rhex::{context::RhexContext, intent::RhexIntent},
     };

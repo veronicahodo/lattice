@@ -1,5 +1,5 @@
 use anyhow::Result;
-use scope::{
+use crate::scope::{
     Scope,
     rhex::{
         Rhex,

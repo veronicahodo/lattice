@@ -1,6 +1,7 @@
 /**
  * LGateway Shell (`static/shell.js`)
- * Owns collapsible left sidebar (tabs, signing keys, theme), modals, toasts, and API helpers.
+ * Owns collapsible left sidebar (tabs, signing keys, theme), unified top address bar,
+ * modals, toasts, and API helpers.
  */
 (function (global) {
   const UI = global.LGatewayUI;
@@ -9,12 +10,11 @@
     activeTab: "scope",
     sidebarExpanded: false,
     keys: [],
-    activeAuthorKey: "",
-    activeUsherKey: "",
-    browsingKey: (function () { try { return localStorage.getItem("lg_browsing_key") || ""; } catch (_) { return ""; } })(),
+    activeAuthorKey: (function () { try { return localStorage.getItem("lg_author_key") || localStorage.getItem("lg_browsing_key") || ""; } catch (_) { return ""; } })(),
+    activeUsherKey: (function () { try { return localStorage.getItem("lg_usher_key") || ""; } catch (_) { return ""; } })(),
+    browsingKey: (function () { try { return localStorage.getItem("lg_browsing_key") || localStorage.getItem("lg_author_key") || ""; } catch (_) { return ""; } })(),
     commsLog: [],
   };
-
 
   function getSavedThemeOverride() {
     try {
@@ -146,8 +146,21 @@
           class="w-full flex items-center ${exp ? "gap-2.5 px-1" : "justify-center"} cursor-pointer rounded-lg py-0.5 hover:opacity-90 transition-opacity text-left">
           <div class="w-9 h-9 flex items-center justify-center shrink-0">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
-              <polygon points="12 1.5 21 6.75 21 17.25 12 22.5 3 17.25 3 6.75" fill="#9333ea" stroke="#d8b4fe" stroke-width="1.6" stroke-linejoin="round"/>
-              <polygon points="12 6.5 16.75 9.25 16.75 14.75 12 17.5 7.25 14.75 7.25 9.25" fill="#7e22ce" stroke="#e9d5ff" stroke-width="1.1" stroke-linejoin="round"/>
+              <polygon points="12 1.5 21 6.5 21 17.5 12 22.5 3 17.5 3 6.5" fill="#7e22ce"/>
+              <polygon points="12 1.5 21 6.5 16.5 9 12 6.5" fill="#a855f7"/>
+              <polygon points="12 1.5 12 6.5 7.5 9 3 6.5" fill="#c084fc"/>
+              <polygon points="3 6.5 7.5 9 7.5 15 3 17.5" fill="#9333ea"/>
+              <polygon points="21 6.5 21 17.5 16.5 15 16.5 9" fill="#6b21a8"/>
+              <polygon points="3 17.5 7.5 15 12 17.5 12 22.5" fill="#6b21a8"/>
+              <polygon points="21 17.5 12 22.5 12 17.5 16.5 15" fill="#581c87"/>
+              <polygon points="12 6.5 16.5 9 16.5 15 12 17.5 7.5 15 7.5 9" fill="#a855f7" stroke="#f3e8ff" stroke-width="0.9" stroke-linejoin="round"/>
+              <line x1="12" y1="1.5" x2="12" y2="6.5" stroke="#f3e8ff" stroke-width="0.9"/>
+              <line x1="21" y1="6.5" x2="16.5" y2="9" stroke="#f3e8ff" stroke-width="0.9"/>
+              <line x1="21" y1="17.5" x2="16.5" y2="15" stroke="#e9d5ff" stroke-width="0.9"/>
+              <line x1="12" y1="22.5" x2="12" y2="17.5" stroke="#e9d5ff" stroke-width="0.9"/>
+              <line x1="3" y1="17.5" x2="7.5" y2="15" stroke="#f3e8ff" stroke-width="0.9"/>
+              <line x1="3" y1="6.5" x2="7.5" y2="9" stroke="#f3e8ff" stroke-width="0.9"/>
+              <polygon points="12 1.5 21 6.5 21 17.5 12 22.5 3 17.5 3 6.5" fill="none" stroke="#e9d5ff" stroke-width="1.4" stroke-linejoin="round"/>
             </svg>
           </div>
           ${exp ? `<div class="min-w-0 flex-1"><div class="text-sm font-semibold leading-tight truncate">LGateway</div><div class="text-[10px] lg-muted truncate">R⬢ DAG Console</div></div>` : ""}
@@ -167,11 +180,6 @@
       </div>
 
       <div class="space-y-1.5 pt-2" style="border-top:var(--lg-bw) solid var(--lg-border)">
-        <button id="openKeysModalBtn" type="button" title="Signing Keys"
-          class="w-full lg-btn lg-btn-secondary flex items-center ${exp ? "gap-2.5 px-3 py-2 text-left" : "justify-center p-2"}">
-          ${iconFn("key", { size: 16, className: "shrink-0" })}
-          ${exp ? `<span class="truncate">Signing Keys</span>` : ""}
-        </button>
         <button id="themeToggleBtn" type="button" title="Theme: ${UI.getTheme().label}"
           class="w-full lg-btn lg-btn-secondary flex items-center ${exp ? "gap-2.5 px-3 py-2 text-left" : "justify-center p-2"}">
           ${iconFn("sun", { size: 16, className: "shrink-0" })}
@@ -187,11 +195,6 @@
     aside.querySelectorAll(".tab-btn").forEach((b) => {
       b.addEventListener("click", () => switchTab(b.dataset.tab));
     });
-    aside.querySelector("#openKeysModalBtn")?.addEventListener("click", () => {
-      document.getElementById("modalAuthorSelect").value = state.activeAuthorKey;
-      document.getElementById("modalUsherSelect").value = state.activeUsherKey;
-      document.getElementById("keysModal").classList.remove("hidden");
-    });
     aside.querySelector("#themeToggleBtn")?.addEventListener("click", () => {
       const order = ["darkPurple", "business", "highContrast"];
       const next = order[(order.indexOf(UI.getTheme().id) + 1) % order.length];
@@ -199,6 +202,130 @@
       saveThemeOverride(next);
       renderSidebar();
     });
+  }
+
+  function formatAppendAddress(scope, rt, schema) {
+    const sc = (scope || "").trim() || "-root-";
+    const r = (rt || "").trim();
+    const s = (schema || "").trim();
+    if (!r) return sc === "-root-" ? "" : sc;
+    return `${sc}/!${r}${s ? `&${s}` : ""}`;
+  }
+
+  function setAddressBar(value) {
+    const inp = document.getElementById("globalAddressInput");
+    if (inp) inp.value = value ?? "";
+  }
+
+  function syncAppendAddressBar() {
+    if (state.activeTab !== "append") return;
+    const scope = document.getElementById("appendScope")?.value || "";
+    const rt = document.getElementById("appendRt")?.value || "";
+    const schema = document.getElementById("appendSchema")?.value || "";
+    setAddressBar(formatAppendAddress(scope, rt, schema));
+  }
+
+  function parseLatticeUri(rawInput, activeTab) {
+    let raw = String(rawInput || "").trim();
+    if (/^lattice:\/\//i.test(raw)) raw = raw.slice(10);
+    raw = raw.replace(/^\/+/, "");
+
+    const appendIdx = raw.indexOf("/!");
+    if (appendIdx !== -1 || raw.startsWith("!")) {
+      let scopePart = appendIdx !== -1 ? raw.slice(0, appendIdx).trim() : "";
+      let rest = appendIdx !== -1 ? raw.slice(appendIdx + 2).trim() : raw.slice(1).trim();
+      if (scopePart === "-root-") scopePart = "";
+      let rt = rest;
+      let schema = "";
+      const ampIdx = rest.indexOf("&");
+      if (ampIdx !== -1) {
+        rt = rest.slice(0, ampIdx).trim();
+        schema = rest.slice(ampIdx + 1).trim();
+      } else {
+        rt = rt.replace(/\/@\d+$/, "").trim();
+      }
+      return { target: "append", scope: scopePart, rt, schema };
+    }
+
+    if (raw === "$" || raw.endsWith("/$")) {
+      let scopePart = raw === "$" ? "" : raw.slice(0, -2).trim();
+      if (scopePart === "-root-") scopePart = "";
+      return { target: "swarm", scope: scopePart || "swarm" };
+    }
+
+    if (activeTab === "swarm") {
+      let scopePart = raw.replace(/\/+$/, "").trim();
+      if (scopePart === "-root-") scopePart = "";
+      return { target: "swarm", scope: scopePart || "swarm" };
+    }
+
+    if (activeTab === "append") {
+      let scopePart = raw.replace(/\/+$/, "").trim();
+      if (scopePart === "-root-") scopePart = "";
+      return { target: "append", scope: scopePart };
+    }
+
+    let scopePart = raw;
+    let inlineIds = [];
+    const slashIdx = raw.indexOf("/");
+    if (slashIdx !== -1) {
+      scopePart = raw.slice(0, slashIdx).trim();
+      const tail = raw.slice(slashIdx + 1).trim();
+      if (tail) inlineIds = tail.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    if (scopePart === "-root-") scopePart = "";
+    return { target: "scope", scope: scopePart, identifiers: inlineIds };
+  }
+
+  function updateTopBarForTab(tabName) {
+    const titleEl = document.getElementById("globalPageTitle");
+    const subEl = document.getElementById("globalPageSubtitle");
+    const addrForm = document.getElementById("globalAddressForm");
+    const addrInput = document.getElementById("globalAddressInput");
+    const settingsActions = document.getElementById("globalSettingsActions");
+    const idsBox = document.getElementById("idsCollapseBox");
+
+    ["scope", "append", "swarm"].forEach((t) => {
+      document.getElementById(`navActions-${t}`)?.classList.toggle("hidden", t !== tabName);
+    });
+
+    if (tabName === "settings") {
+      if (titleEl) titleEl.textContent = "Settings";
+      if (subEl) {
+        subEl.textContent = "Enclave keys, system health & gateway diagnostics";
+        subEl.classList.remove("hidden");
+      }
+      addrForm?.classList.add("hidden");
+      settingsActions?.classList.remove("hidden");
+      idsBox?.classList.add("hidden");
+      return;
+    }
+
+    addrForm?.classList.remove("hidden");
+    settingsActions?.classList.add("hidden");
+    subEl?.classList.add("hidden");
+    if (tabName !== "scope") idsBox?.classList.add("hidden");
+
+    if (tabName === "scope") {
+      if (titleEl) titleEl.textContent = "Scope Browser";
+      if (addrInput) {
+        addrInput.placeholder = "scope.name (blank = root)";
+        addrInput.value = global.LGateway?.ScopeBrowser?.getCurrentScope?.() ?? "";
+      }
+    } else if (tabName === "append") {
+      if (titleEl) titleEl.textContent = "Append R⬢";
+      if (addrInput) {
+        addrInput.placeholder = "scope.name/!record:type&uri.to.schema/@0";
+        syncAppendAddressBar();
+      }
+    } else if (tabName === "swarm") {
+      if (titleEl) titleEl.textContent = "Swarm Control";
+      const swScope = (document.getElementById("swarmScopeInput")?.value || "swarm").trim() || "swarm";
+      if (addrInput) {
+        addrInput.placeholder = "scope.name/$";
+        addrInput.value = `${swScope}/$`;
+      }
+    }
   }
 
   function mountShell() {
@@ -241,7 +368,7 @@
               <input id="lensOverrideScopeInput" type="text" placeholder="Load lens from scope (e.g. lens.social.feed)" class="lg-input mono flex-1" />
               ${UI.drawButton({ id: "loadLensFromScopeBtn", label: "Load", variant: "secondary" })}
             </div>
-            <p class="text-xs lg-muted">Use <span class="mono">{scope}</span> or <span class="mono">.subscope</span> wildcards (e.g. <span class="mono">lattice://{scope}.feed#posts</span>) to reuse one Lens across any scope.</p>
+            <p class="text-xs lg-muted">Use <span class="mono">::var.name</span>, <span class="mono">.subscope::var.name</span>, or <span class="mono">scope.name/@alias::var.name</span> (<span class="mono">lattice://</span> optional) to bind values across any scope or time.</p>
             <textarea id="lensJsonTextarea" rows="11" class="lg-input mono text-[11px]"></textarea>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
               <label class="inline-flex items-center gap-1.5 text-xs lg-muted cursor-pointer">
@@ -270,13 +397,18 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
     document.getElementById(`tab-${tabName}`)?.classList.remove("hidden");
     renderSidebar();
+    updateTopBarForTab(tabName);
     if (tabName === "swarm") global.LGateway?.SwarmLens?.refreshAll?.();
+    if (tabName === "settings") global.LGateway?.Settings?.refreshSystemHealth?.();
   }
 
   function updateActiveKeyBadge() {
-    const found = state.keys.find((k) => k.pubkey === state.activeAuthorKey);
-    const el = document.getElementById("activeAppendKeyBadge");
-    if (el) el.textContent = found ? `${found.sigil} ${found.label}` : "Auto";
+    const authorKey = state.keys.find((k) => k.pubkey === (state.activeAuthorKey || state.browsingKey)) || state.keys[0];
+    const usherKey = state.keys.find((k) => k.pubkey === (state.activeUsherKey || state.defaultUsher));
+    const authEl = document.getElementById("globalAuthorSigil");
+    const ushEl = document.getElementById("globalUsherSigil");
+    if (authEl) authEl.textContent = authorKey ? authorKey.sigil : "💠—";
+    if (ushEl) ushEl.textContent = usherKey ? usherKey.sigil : "💠—";
   }
 
   function populateKeyDropdowns(keys) {
@@ -300,8 +432,18 @@
     if (bkLbl) bkLbl.textContent = bkFound ? bkFound.sigil : "Key";
     fill("modalAuthorSelect", false);
     fill("modalUsherSelect", false);
-    if (!state.activeAuthorKey && state.keys[0]) state.activeAuthorKey = state.keys[0].pubkey;
-    if (!state.activeUsherKey && state.keys[0]) state.activeUsherKey = state.keys[0].pubkey;
+    const validPubs = new Set(state.keys.map((k) => k.pubkey));
+    if ((!state.activeAuthorKey || !validPubs.has(state.activeAuthorKey)) && state.keys[0]) {
+      state.activeAuthorKey = state.keys[0].pubkey;
+    }
+    if (!state.browsingKey || !validPubs.has(state.browsingKey)) {
+      state.browsingKey = state.activeAuthorKey || state.keys[0]?.pubkey || "";
+    }
+    if (!state.activeUsherKey || !validPubs.has(state.activeUsherKey)) {
+      state.activeUsherKey = (state.defaultUsher && validPubs.has(state.defaultUsher))
+        ? state.defaultUsher
+        : (state.defaultUsher || state.keys[0]?.pubkey || "");
+    }
     updateActiveKeyBadge();
     global.dispatchEvent(new CustomEvent("lg:keys-updated", { detail: state.keys }));
   }
@@ -310,6 +452,10 @@
     try {
       const data = await apiGet("/keys");
       if (data.genesis_ms) global.LGatewayTime?.setGenesisMs?.(data.genesis_ms);
+      if (data.default_usher) {
+        state.defaultUsher = data.default_usher;
+        if (!state.activeUsherKey) state.activeUsherKey = data.default_usher;
+      }
       populateKeyDropdowns(data.keys || []);
     } catch (err) {
       showToast(`Failed to load keys: ${err.message}`, "error");
@@ -319,15 +465,64 @@
   function initShell() {
     applyInitialTheme();
     mountShell();
+    updateTopBarForTab(state.activeTab);
     loadKeysFromStore();
 
+    document.getElementById("globalAddressForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const raw = document.getElementById("globalAddressInput")?.value || "";
+      const parsed = parseLatticeUri(raw, state.activeTab);
+      if (parsed.target === "append") {
+        if (state.activeTab !== "append") switchTab("append");
+        global.LGateway?.Append?.prefill?.({
+          scope: parsed.scope,
+          rt: parsed.rt,
+          schema: parsed.schema,
+        });
+      } else if (parsed.target === "swarm") {
+        const swInput = document.getElementById("swarmScopeInput");
+        if (swInput) swInput.value = parsed.scope;
+        if (state.activeTab !== "swarm") switchTab("swarm");
+        else {
+          setAddressBar(`${parsed.scope}/$`);
+          global.LGateway?.SwarmLens?.refreshAll?.();
+        }
+      } else {
+        if (state.activeTab !== "scope") switchTab("scope");
+        const boxIds = (document.getElementById("fetchIdentifiers")?.value || "")
+          .split(/[\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const ids = parsed.identifiers?.length ? parsed.identifiers : boxIds;
+        global.LGateway?.ScopeBrowser?.openScope?.(parsed.scope, ids);
+      }
+    });
+
     const keysModal = document.getElementById("keysModal");
+    const openUnifiedKeysModal = () => {
+      const aSel = document.getElementById("modalAuthorSelect");
+      const uSel = document.getElementById("modalUsherSelect");
+      if (aSel) aSel.value = state.activeAuthorKey || state.browsingKey || "";
+      if (uSel) uSel.value = state.activeUsherKey || state.defaultUsher || "";
+      keysModal?.classList.remove("hidden");
+    };
+    document.getElementById("globalActiveKeysBtn")?.addEventListener("click", openUnifiedKeysModal);
     document.getElementById("closeKeysModalBtn").addEventListener("click", () => keysModal.classList.add("hidden"));
     document.getElementById("applyKeysModalBtn").addEventListener("click", () => {
       state.activeAuthorKey = document.getElementById("modalAuthorSelect").value;
       state.activeUsherKey = document.getElementById("modalUsherSelect").value;
+      state.browsingKey = state.activeAuthorKey;
+      try {
+        localStorage.setItem("lg_author_key", state.activeAuthorKey);
+        localStorage.setItem("lg_browsing_key", state.browsingKey);
+        localStorage.setItem("lg_usher_key", state.activeUsherKey);
+      } catch (_) {}
       updateActiveKeyBadge();
       keysModal.classList.add("hidden");
+      global.dispatchEvent(new CustomEvent("lg:browsing-key-changed", { detail: state.browsingKey }));
+      global.dispatchEvent(new CustomEvent("lg:keys-changed", {
+        detail: { author: state.activeAuthorKey, usher: state.activeUsherKey },
+      }));
     });
 
     const bkModal = document.getElementById("browsingKeyModal");
@@ -339,6 +534,7 @@
     document.getElementById("closeBrowsingKeyModalBtn").addEventListener("click", () => bkModal.classList.add("hidden"));
     document.getElementById("applyBrowsingKeyBtn").addEventListener("click", () => {
       state.browsingKey = document.getElementById("browsingKeySelect").value;
+      if (state.browsingKey) state.activeAuthorKey = state.browsingKey;
       try { localStorage.setItem("lg_browsing_key", state.browsingKey); } catch (_) {}
       const found = state.keys.find((k) => k.pubkey === state.browsingKey);
       const lbl = document.getElementById("activeBrowsingKeyLabel");
@@ -358,6 +554,10 @@
     } else if (action === "append") {
       switchTab("append");
       global.LGateway?.Append?.prefill({ scope, rt, schema });
+    } else if (action === "swarm") {
+      const swInput = document.getElementById("swarmScopeInput");
+      if (swInput) swInput.value = scope || "swarm";
+      switchTab("swarm");
     }
   };
 
@@ -370,6 +570,8 @@
     switchTab,
     loadKeysFromStore,
     updateActiveKeyBadge,
+    setAddressBar,
+    syncAppendAddressBar,
   };
 
   document.addEventListener("DOMContentLoaded", initShell);

@@ -1,0 +1,19 @@
+{
+  "name": "Manifesto",
+  "entries": [
+    {
+      "type": "panel",
+      "label": "Lattice Manifesto",
+      "icon": "book_open",
+      "collapsible": false,
+      "entries": [
+        {
+          "bind": "manifesto",
+          "label": "",
+          "width": "full",
+          "widget": { "type": "markrhex" }
+        }
+      ]
+    }
+  ]
+}

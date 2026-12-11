@@ -1,17 +1,27 @@
 [package]
-name = "lattice"
+name = "cryptophysics-lattice"
 version = "0.1.0"
 edition = "2024"
+description = "Core distributed causal manifold, scopes, ushers, IAM, comms, blobstore, and web schemas for Cryptophysics Lattice"
+
+[features]
+default = ["builtins"]
+builtins = []
 
 [dependencies]
-scope = { path = "../../lib/scope" }
-usher = { path = "../../lib/usher" }
-transform = { path = "../../lib/transform" }
+time = { package = "cryptophysics-time", path = "../time" }
+key = { package = "cryptophysics-key", path = "../key" }
+rhex = { package = "cryptophysics-rhex", path = "../rhex" }
+transform = { package = "cryptophysics-transform", path = "../transform" }
 anyhow = { workspace = true }
-util = { path = "../util/" }
+base64 = { workspace = true }
+blake3 = { workspace = true }
 cbor2 = { workspace = true }
-iroh = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-time = { path = "../time" }
 hex = { workspace = true }
+iroh = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_bytes = { workspace = true }
+serde-big-array = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }

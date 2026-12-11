@@ -5,7 +5,8 @@ use crate::{
     config::UsherIrohConfig,
 };
 use clap::Parser;
-use comms::chatter::ChatterRequest;
+use lattice::comms::chatter::ChatterRequest;
+pub mod access;
 pub mod append;
 pub mod author;
 pub mod bootstrap;
@@ -16,7 +17,7 @@ pub mod log;
 pub mod observe;
 pub mod process;
 pub mod quorum;
-pub mod request;
+pub mod query;
 pub mod response;
 pub mod server;
 pub mod setup;
@@ -46,6 +47,7 @@ async fn main() {
             bootstrap_scope,
             bootstrap_usher,
             sync_scope,
+            swarm_scope,
             join,
             auto_approve,
             share_medium,
@@ -53,6 +55,8 @@ async fn main() {
             share_percent,
             rebuild,
             observer,
+            enable_transforms,
+            allow_unverified_transforms,
         } => {
             let enclave = cli.enclave;
             let verbose = cli.verbose;
@@ -82,6 +86,7 @@ async fn main() {
                 bootstrap_scope,
                 bootstrap_usher,
                 sync_scope,
+                swarm_scope,
                 join,
                 auto_approve,
                 share_medium,
@@ -89,6 +94,8 @@ async fn main() {
                 share_percent,
                 rebuild,
                 observer,
+                enable_transforms,
+                allow_unverified_transforms,
                 verbose,
             );
             if merge_status.is_err() {
@@ -109,7 +116,7 @@ async fn main() {
         Commands::Submit { chatter } => {
             let chatter: Vec<ChatterRequest> =
                 cbor2::from_slice(&std::fs::read(&PathBuf::from(chatter)).unwrap()).unwrap();
-            let _ = comms::submit::submit(chatter).await;
+            let _ = lattice::comms::submit::submit(chatter).await;
         }
         Commands::Init { dir, name, key_file } => {
             if let Err(e) = setup::run_init(dir, name, key_file) {

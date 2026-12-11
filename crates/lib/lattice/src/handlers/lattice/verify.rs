@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use iroh::PublicKey;
-use scope::rhex::{
+use crate::scope::rhex::{
     data::RhexData,
     rt_structs::lattice::{RtLatticeGenesis, RtLatticeManifesto},
 };

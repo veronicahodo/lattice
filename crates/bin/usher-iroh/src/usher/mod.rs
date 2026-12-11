@@ -1,8 +1,8 @@
-use crate::{config::UsherIrohConfig, server::appstate::DelayTracker, trans};
+use crate::{access::KeyAccessList, config::UsherIrohConfig, server::appstate::DelayTracker, trans};
 use lattice::scope::Scope;
 use anyhow::Result;
-use comms::chatter::{ChatterResponse, ChatterResponseType};
-use iam::IAm;
+use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
+use lattice::iam::IAm;
 use key::enclave::Enclave;
 use lattice::{
     Lattice, Rhex,
@@ -75,16 +75,44 @@ pub async fn sign_as_usher(
     trans_registry: &TransformRegistry,
     lattice: &Lattice,
     delay_tracker: &DelayTracker,
+    access_list: &KeyAccessList,
     config: &UsherIrohConfig,
 ) -> Result<ChatterResponse> {
     let mut intents = Vec::new();
     let mut output = Vec::new();
 
+    if !Rhex::is_valid_scope_name(&intent.scope) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidScope(
+                intent.scope.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
+    if !Rhex::is_valid_rt(&intent.rt) {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::InvalidRt(
+                intent.rt.clone(),
+            )]),
+            payload: vec![],
+        });
+    }
     let mut rhex = Rhex::build_with(intent, &None, sigs, &None);
+
+    let now_access = if rhex.intent.rt == "lattice:genesis" { 0 } else { time::get_current_time() };
+    if access_list.is_blocked_sigil(&rhex.intent.author, now_access).is_some() {
+        return Ok(ChatterResponse {
+            version: 0,
+            response: ChatterResponseType::Rejected(vec![CheckStatus::AccessDenied]),
+            payload: vec![],
+        });
+    }
 
     // Do the checks!
     let check_output = run_checks(iam, &mut rhex, lattice);
-    if check_output.is_ok() {
+    if check_output.is_ok() && !access_list.is_whitelisted_sigil(&rhex.intent.author) {
         if let Some(scope) = lattice.scopes.get(&rhex.intent.scope) {
             let now = if rhex.intent.rt == "lattice:genesis" { 0 } else { time::get_current_time() };
             if let Some(status) = check_delay(scope, &rhex.intent.author, &rhex.intent.rt, now, delay_tracker).await {
@@ -133,7 +161,8 @@ pub async fn sign_as_usher(
     rhex.context = Some(context.clone());
 
     // Sign
-    let usher_sig = sign::do_usher_sig(enclave, &rhex)?;
+    let scope_ref = lattice.scopes.get(&rhex.intent.scope);
+    let usher_sig = sign::do_usher_sig(enclave, &rhex, scope_ref)?;
     rhex.sigs.push(usher_sig.clone());
 
     // build response

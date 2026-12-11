@@ -13,36 +13,88 @@
 
   <main class="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
 
-    <!-- TAB 1: SCOPE BROWSER (CHAIN + AUTO-LENS + ICON PIN CONTROLS) -->
-    <section id="tab-scope" class="tab-panel space-y-4">
-      <form id="scopeFetchForm" class="lg-card p-2.5 sm:p-3 space-y-2">
-        <div class="flex items-center gap-2">
-          <div class="lg-surface-alt flex items-center gap-2 flex-1 min-w-0 px-3 py-1.5">
+    <!-- UNIFIED TOP ADDRESS BAR & ACTIVE KEYS PILL -->
+    <div id="globalNavCard" class="lg-card p-2.5 sm:p-3 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 id="globalPageTitle" class="text-sm sm:text-base font-semibold leading-tight">Scope Browser</h2>
+          <p id="globalPageSubtitle" class="hidden text-[11px] lg-muted truncate"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div id="globalSettingsActions" class="hidden flex items-center gap-1.5 shrink-0">
+            <button id="openAboutBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs">About</button>
+            <button id="openVeronicaBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs">A note from Veronica</button>
+          </div>
+          <button id="globalActiveKeysBtn" type="button" title="Active Signing &amp; Usher Keys (click to change)"
+            class="lg-surface-alt px-3 py-1.5 text-left hover:opacity-90 transition-opacity cursor-pointer inline-flex flex-col gap-0.5 shrink-0">
+            <div class="flex items-center gap-1.5 text-xs mono">
+              <span id="globalAuthorSigil" class="lg-accent-text font-semibold">💠—</span>
+            </div>
+            <div class="flex items-center gap-1 text-[10px] lg-muted mono pl-1">
+              <span>↳</span>
+              <span id="globalUsherSigil">💠—</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <form id="globalAddressForm" class="space-y-2">
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div class="lg-surface-alt flex items-center gap-1.5 flex-1 min-w-0 px-3 py-1.5">
             <span class="text-xs font-semibold lg-accent-text mono shrink-0">lattice://</span>
-            <input id="fetchScopeName" type="text" placeholder="scope.name (blank = root)"
+            <input id="globalAddressInput" type="text" placeholder="scope.name (blank = root)"
               class="w-full bg-transparent text-sm mono focus:outline-none" />
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+
+          <!-- Scope Browser Actions -->
+          <div id="navActions-scope" class="flex items-center gap-1.5 shrink-0">
             <div class="relative">
               <button id="scopeHistoryBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1" title="Recent scopes">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+                <span class="hidden sm:inline">History</span>
               </button>
               <div id="scopeHistoryMenu" class="hidden absolute right-0 top-full mt-1.5 w-64 lg-card p-2 shadow-2xl z-40 space-y-1 text-xs"></div>
             </div>
             <button id="toggleIdsBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs" title="Filter by record IDs">IDs</button>
-            <button id="openBrowsingKeyModalBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs" title="Select browsing key">
-              <span id="activeBrowsingKeyLabel">Key</span>
-            </button>
             <button id="scopeBrowseBtn" type="submit" class="lg-btn lg-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5">Browse</button>
           </div>
+
+          <!-- Append Actions -->
+          <div id="navActions-append" class="hidden flex items-center gap-1.5 shrink-0">
+            <div class="relative">
+              <button id="appendHistoryBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1" title="Recent record/schema pairs">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+                <span class="hidden sm:inline">History</span>
+              </button>
+              <div id="appendHistoryMenu" class="hidden absolute right-0 top-full mt-1.5 w-72 lg-card p-2 shadow-2xl z-40 space-y-1 text-xs"></div>
+            </div>
+            <button id="globalAppendRequestBtn" type="submit" class="lg-btn lg-btn-primary px-3.5 py-1.5 text-xs">Request</button>
+          </div>
+
+          <!-- Swarm Actions -->
+          <div id="navActions-swarm" class="hidden flex items-center gap-1.5 shrink-0">
+            <div class="relative">
+              <button id="swarmHistoryBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1" title="Recent swarm scopes">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+                <span class="hidden sm:inline">History</span>
+              </button>
+              <div id="swarmHistoryMenu" class="hidden absolute right-0 top-full mt-1.5 w-64 lg-card p-2 shadow-2xl z-40 space-y-1 text-xs"></div>
+            </div>
+            <button id="swarmInspectBtn" type="submit" class="lg-btn lg-btn-primary px-3.5 py-1.5 text-xs">Retrieve</button>
+            <button id="swarmOpenInBrowserBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1.5 text-xs">Browse Scope</button>
+          </div>
         </div>
+
         <div id="idsCollapseBox" class="hidden lg-surface-alt flex items-center gap-2 px-3 py-1.5">
           <span class="text-xs lg-muted shrink-0">IDs:</span>
           <input id="fetchIdentifiers" type="text" placeholder="Comma-separated identifiers (optional)"
             class="w-full bg-transparent text-xs mono focus:outline-none" />
         </div>
       </form>
+    </div>
 
+    <!-- TAB 1: SCOPE BROWSER (CHAIN + AUTO-LENS + ICON PIN CONTROLS) -->
+    <section id="tab-scope" class="tab-panel space-y-4">
       <div id="scopeViewCard" class="lg-card p-4 sm:p-5 space-y-4 transition-colors">
         <!-- HISTORICAL TIME-TRAVEL BANNER (strong visual when not at latest) -->
         <div id="historicalBanner" class="hidden rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold" style="background:var(--lg-warn);color:var(--lg-warn-text)">
@@ -71,9 +123,10 @@
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            <!-- Chain / Lens switcher (shown only when a lens:default or custom lens is active) -->
+            <!-- Chain / Data / Lens switcher -->
             <div id="viewModeSwitchWrap" class="hidden flex items-center gap-1 mr-1">
               <button type="button" id="viewModeChainBtn" class="lg-pill lg-pill-on">Chain</button>
+              <button type="button" id="viewModeDataBtn" class="lg-pill">Data</button>
               <button type="button" id="viewModeLensBtn" class="lg-pill">Lens</button>
             </div>
             <!-- Filter toggle icon -->
@@ -102,9 +155,11 @@
         <!-- COMPACT TIMELINE SCRUBBER -->
         <div id="scopeTimelineBar" class="hidden lg-surface-alt px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex items-center gap-1.5">
+            <button id="tlPrev10Btn" type="button" class="hidden lg-btn lg-btn-secondary px-2 py-0.5 text-[11px]" title="Back 10 steps">&laquo;</button>
             <button id="tlPrevBtn" type="button" class="lg-btn lg-btn-secondary px-2 py-0.5 text-[11px]" title="Previous step">&lsaquo;</button>
             <div id="tlDotsList" class="flex items-center gap-1.5 px-1"></div>
             <button id="tlNextBtn" type="button" class="lg-btn lg-btn-secondary px-2 py-0.5 text-[11px]" title="Next step">&rsaquo;</button>
+            <button id="tlNext10Btn" type="button" class="hidden lg-btn lg-btn-secondary px-2 py-0.5 text-[11px]" title="Forward 10 steps">&raquo;</button>
           </div>
           <div class="flex items-center gap-2 mono text-[11px]">
             <span id="tlStepLabel" class="lg-muted">Latest</span>
@@ -129,6 +184,11 @@
         <!-- CHAIN VIEW -->
         <div id="scopeChainView" class="space-y-4">
           <div id="rhexListContainer" class="space-y-4"></div>
+        </div>
+
+        <!-- DATA VIEW -->
+        <div id="scopeDataView" class="hidden space-y-4">
+          <div id="dataTreeContainer" class="space-y-3"></div>
         </div>
 
         <!-- LENS VIEW -->
@@ -179,21 +239,9 @@
     <!-- TAB 2: APPEND RHEX -->
     <section id="tab-append" class="tab-panel hidden max-w-4xl mx-auto">
       <form id="appendForm" class="lg-card p-5 sm:p-6 space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 class="text-base font-semibold">Create Record</h3>
-            <p class="text-xs lg-muted">Select a scope &amp; record type, fill the template, and submit.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="relative">
-              <button id="appendHistoryBtn" type="button" class="lg-btn lg-btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1.5" title="Recent record/schema pairs">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-                <span>Recent</span>
-              </button>
-              <div id="appendHistoryMenu" class="hidden absolute right-0 top-full mt-1.5 w-72 lg-card p-2 shadow-2xl z-40 space-y-1 text-xs"></div>
-            </div>
-            <span class="text-xs lg-muted mono">Key: <span id="activeAppendKeyBadge" class="lg-accent-text">Auto</span></span>
-          </div>
+        <div>
+          <h3 class="text-base font-semibold">Create Record</h3>
+          <p class="text-xs lg-muted">Select a scope &amp; record type (or enter <span class="mono">lattice://scope.name/!record:type&amp;schema/@0</span> above), fill the template, and submit.</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -284,12 +332,15 @@
         <div id="settingsKeysList" class="space-y-2 text-xs"></div>
       </div>
 
-      <div class="lg-card p-6 space-y-4">
-        <h3 class="text-base font-semibold">Project Info</h3>
-        <div class="flex flex-wrap gap-2">
-          <button id="openAboutBtn" type="button" class="lg-btn lg-btn-secondary">About</button>
-          <button id="openVeronicaBtn" type="button" class="lg-btn lg-btn-secondary">A note from Veronica</button>
+      <div id="settingsHealthCard" class="lg-card p-6 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-semibold">System Health</h3>
+            <p class="text-xs lg-muted">Lightweight node allocation, scope count &amp; top cached scopes</p>
+          </div>
+          <button id="refreshHealthBtn" type="button" class="lg-btn lg-btn-secondary text-xs">Refresh</button>
         </div>
+        <div id="settingsHealthBody" class="space-y-3 text-xs"></div>
       </div>
 
       <div class="lg-card p-6 space-y-4 md:col-span-2">
@@ -306,18 +357,14 @@
 
     <!-- TAB 4: SWARM CONTROL LENS -->
     <section id="tab-swarm" class="tab-panel hidden space-y-5">
+      <input id="swarmScopeInput" type="hidden" value="swarm" />
       <div class="lg-card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-semibold">Swarm Control</h3>
-            <p class="text-xs lg-muted">Inspect any swarm scope, manage enrolled nodes, and mint one-time PQ-encrypted invites (<span class="mono">lattice://&lt;sigil&gt;:&lt;scope&gt;/@alias</span>).</p>
+            <h3 class="text-base font-semibold">Swarm Fleet &amp; Scope Policy</h3>
+            <p class="text-xs lg-muted">Inspect any swarm scope via <span class="mono">lattice://scope.name/$</span>, manage enrolled nodes, and mint one-time PQ-encrypted invites.</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input id="swarmScopeInput" type="text" value="swarm" placeholder="swarm (or org.acme.hr)" class="lg-input mono w-48 text-xs" />
-            <button id="swarmInspectBtn" type="button" class="lg-btn lg-btn-primary text-xs">Inspect Scope</button>
-            <button id="swarmOpenInBrowserBtn" type="button" class="lg-btn lg-btn-secondary text-xs">Open in Browser</button>
-            <button id="swarmToggleLensJsonBtn" type="button" class="lg-btn lg-btn-secondary text-xs">Info</button>
-          </div>
+          <button id="swarmToggleLensJsonBtn" type="button" class="lg-btn lg-btn-secondary text-xs">Info</button>
         </div>
         <div id="swarmScopeStatus" class="text-xs"></div>
         <div id="swarmSummaryCards"></div>
@@ -347,6 +394,10 @@
             <div>
               <label for="swarmLinkedScopesInput" class="block text-xs lg-muted mb-1">Linked Scopes</label>
               <input id="swarmLinkedScopesInput" type="text" placeholder="org.acme.docs" class="lg-input mono text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="swarmTargetNodeInput" class="block text-xs lg-muted mb-1">Target Node SigilID / EndpointId (optional)</label>
+              <input id="swarmTargetNodeInput" type="text" placeholder="Leave blank for any node, or bind to target node key" class="lg-input mono text-xs" />
             </div>
           </div>
           <p class="text-[11px] lg-muted">Encrypted with 256-bit <span class="mono">blake3-xof-mac-v1</span> (128-bit PQ security; enclave keys derive from Falcon-512 <span class="mono">pq_sk</span>).</p>

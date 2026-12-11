@@ -45,15 +45,27 @@ impl RtRequestRhex {
         &self,
         aliases: &HashMap<String, [u8; 32]>,
     ) -> Result<Vec<[u8; 32]>> {
+        self.identifiers_to_addresses_with_head(aliases, None)
+    }
+
+    pub fn identifiers_to_addresses_with_head(
+        &self,
+        aliases: &HashMap<String, [u8; 32]>,
+        head: Option<[u8; 32]>,
+    ) -> Result<Vec<[u8; 32]>> {
         let mut output = Vec::new();
         for i in &self.identifiers {
             if let Some(alias) = i.strip_prefix('@') {
                 let key = alias.to_ascii_lowercase();
-                let address = aliases.get(&key).or_else(|| aliases.get(alias));
-                let Some(addr) = address else {
-                    bail!("Alias not resolved: @{key}");
+                let address = aliases.get(&key).or_else(|| aliases.get(alias)).copied();
+                let resolved = match address {
+                    Some(addr) => addr,
+                    None if key == "latest" => head.ok_or_else(|| {
+                        anyhow::anyhow!("Alias not resolved: @latest (scope has no head)")
+                    })?,
+                    None => bail!("Alias not resolved: @{key}"),
                 };
-                output.push(*addr);
+                output.push(resolved);
             } else if let Some(h) = i.strip_prefix("hex:") {
                 let address: [u8; 32] = hex::decode(h.trim())?
                     .try_into()

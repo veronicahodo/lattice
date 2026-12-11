@@ -4,12 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-lattice = { path = "../../lib/lattice" }
-key = { path = "../../lib/key" }
-iam = { path = "../../lib/iam" }
-transform = { path = "../../lib/transform" }
-util = { path = "../../lib/util" }
-time = { path = "../../lib/time" }
+lattice = { package = "cryptophysics-lattice", path = "../../lib/lattice" }
+key = { package = "cryptophysics-key", path = "../../lib/key" }
+transform = { package = "cryptophysics-transform", path = "../../lib/transform" }
+time = { package = "cryptophysics-time", path = "../../lib/time" }
 clap = { workspace = true }
 iroh = { workspace = true }
 iroh-blobs = { workspace = true }
@@ -23,9 +21,7 @@ cbor2 = { workspace = true }
 base64 = { workspace = true }
 rand = { workspace = true }
 zeroize = { workspace = true }
-comms = { path = "../../lib/comms" }
 hex = { workspace = true }
 blake3 = { workspace = true }
 futures-lite = { workspace = true }
 iroh-gossip = { workspace = true }
-blobstore = { path = "../../lib/blobstore" }

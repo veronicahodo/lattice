@@ -1,3 +1,11 @@
+fn normalize_scope_arg(raw: &str) -> String {
+    let t = raw.trim();
+    if let Ok(parsed) = lattice::rhex::rt_structs::swarm::parse_lattice_uri(t) {
+        return parsed.scope;
+    }
+    if t == "-root-" { String::new() } else { t.to_ascii_lowercase() }
+}
+
 use anyhow::{Result, anyhow};
 use lattice::rhex::{context::ContextSpacial, rt_structs::swarm::{ShareAllocation, StorageMedium, StorageShareConfig}};
 use serde::{Deserialize, Serialize};
@@ -36,6 +44,7 @@ pub struct UsherIrohConfig {
     pub bootstrap_scope: Option<String>,
     pub bootstrap_usher: Option<String>,
     pub sync_scope: Option<String>,
+    pub swarm_scope: String,
     pub join: Option<String>,
     pub auto_approve: bool,
     pub storage_share: StorageShareConfig,
@@ -43,7 +52,11 @@ pub struct UsherIrohConfig {
     pub observer: bool,
     pub spatial: Option<UsherSpatialConfig>,
     pub transforms: Vec<TransformMountConfig>,
+    pub enable_transforms: bool,
+    pub allow_unverified_transforms: bool,
+    pub trusted_transform_publishers: Vec<[u8; 10]>,
     pub max_rpc_bytes: usize,
+    pub access_list: String,
     pub verbose: bool,
 }
 
@@ -69,6 +82,7 @@ pub struct UsherConfigJson {
     bootstrap_scope: Option<String>,
     bootstrap_usher: Option<String>,
     sync_scope: Option<String>,
+    swarm_scope: Option<String>,
     join: Option<String>,
     auto_approve: Option<bool>,
     storage_share: Option<StorageShareConfig>,
@@ -77,7 +91,11 @@ pub struct UsherConfigJson {
     spatial: Option<UsherSpatialConfig>,
     #[serde(default)]
     transforms: Vec<TransformMountConfig>,
+    enable_transforms: Option<bool>,
+    allow_unverified_transforms: Option<bool>,
+    trusted_transform_publishers: Option<Vec<String>>,
     max_rpc_bytes: Option<usize>,
+    access_list: Option<String>,
     verbose: Option<bool>,
 }
 
@@ -93,7 +111,9 @@ impl UsherIrohConfig {
     pub const DEFAULT_TRANS_REGISTRY: &'static str = "./trans.cbor";
     pub const DEFAULT_TRANS_STORE: &'static str = "./trans/";
     pub const DEFAULT_BOOTSTRAP: &'static str = "./bootstrap/";
+    pub const DEFAULT_SWARM_SCOPE: &'static str = "swarm";
     pub const DEFAULT_MAX_RPC_BYTES: usize = 1024 * 1024;
+    pub const DEFAULT_ACCESS_LIST: &'static str = "./access_list.cbor";
 
     /// # new()
     ///
@@ -118,6 +138,7 @@ impl UsherIrohConfig {
             bootstrap_scope: None,
             bootstrap_usher: None,
             sync_scope: None,
+            swarm_scope: UsherIrohConfig::DEFAULT_SWARM_SCOPE.to_string(),
             join: None,
             auto_approve: false,
             storage_share: StorageShareConfig::default(),
@@ -125,7 +146,11 @@ impl UsherIrohConfig {
             observer: false,
             spatial: None,
             transforms: Vec::new(),
+            enable_transforms: false,
+            allow_unverified_transforms: false,
+            trusted_transform_publishers: Vec::new(),
             max_rpc_bytes: UsherIrohConfig::DEFAULT_MAX_RPC_BYTES,
+            access_list: UsherIrohConfig::DEFAULT_ACCESS_LIST.to_string(),
             verbose: false,
         }
     }
@@ -201,6 +226,11 @@ impl UsherIrohConfig {
             bootstrap_scope: data.bootstrap_scope,
             bootstrap_usher: data.bootstrap_usher,
             sync_scope: data.sync_scope,
+            swarm_scope: data
+                .swarm_scope
+                .as_deref()
+                .map(normalize_scope_arg)
+                .unwrap_or_else(|| UsherIrohConfig::DEFAULT_SWARM_SCOPE.to_string()),
             join: data.join,
             auto_approve: data.auto_approve.unwrap_or(false),
             storage_share: data.storage_share.unwrap_or_default(),
@@ -208,7 +238,24 @@ impl UsherIrohConfig {
             observer: data.observer.unwrap_or(false),
             spatial: data.spatial,
             transforms: data.transforms,
+            enable_transforms: data.enable_transforms.unwrap_or(false),
+            allow_unverified_transforms: data.allow_unverified_transforms.unwrap_or(false),
+            trusted_transform_publishers: {
+                let mut pubs: Vec<[u8; 10]> = data
+                    .trusted_transform_publishers
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|s| key::Key::parse_sigil_10(s))
+                    .collect();
+                if let Some(s) = usher_sigil
+                    && !pubs.contains(&s)
+                {
+                    pubs.push(s);
+                }
+                pubs
+            },
             max_rpc_bytes: data.max_rpc_bytes.unwrap_or(UsherIrohConfig::DEFAULT_MAX_RPC_BYTES),
+            access_list: data.access_list.unwrap_or_else(|| UsherIrohConfig::DEFAULT_ACCESS_LIST.to_string()),
             verbose: data.verbose.unwrap_or(false),
         })
     }
@@ -236,6 +283,7 @@ impl UsherIrohConfig {
         bootstrap_scope: Option<String>,
         bootstrap_usher: Option<String>,
         sync_scope: Option<String>,
+        swarm_scope: Option<String>,
         join: Option<String>,
         auto_approve: bool,
         share_medium: Option<String>,
@@ -243,6 +291,8 @@ impl UsherIrohConfig {
         share_percent: Option<f32>,
         rebuild: bool,
         observer: bool,
+        enable_transforms: bool,
+        allow_unverified_transforms: bool,
         verbose: bool,
     ) -> Result<()> {
         self.config = config;
@@ -285,6 +335,9 @@ impl UsherIrohConfig {
         if let Some(ss) = sync_scope {
             self.sync_scope = Some(ss);
         }
+        if let Some(sw) = swarm_scope {
+            self.swarm_scope = normalize_scope_arg(&sw);
+        }
         if let Some(j) = join {
             self.join = Some(j);
         }
@@ -310,6 +363,12 @@ impl UsherIrohConfig {
         if observer {
             self.observer = true
         };
+        if enable_transforms {
+            self.enable_transforms = true;
+        }
+        if allow_unverified_transforms {
+            self.allow_unverified_transforms = true;
+        }
         if verbose {
             self.verbose = true
         };

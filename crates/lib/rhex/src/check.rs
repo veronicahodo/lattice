@@ -7,6 +7,54 @@ use serde::{Deserialize, Serialize};
 use crate::{Rhex, signature::RhexSigAlgo};
 
 impl Rhex {
+    /// Validates that a scope name is safe (empty for root, or lowercase `[a-z0-9.-]`,
+    /// no `_`, no `..`, no leading/trailing `.`, no path separators, max 255 bytes).
+    pub fn is_valid_scope_name(scope: &str) -> bool {
+        if scope.is_empty() {
+            return true;
+        }
+        if scope.len() > 255
+            || scope.starts_with('.')
+            || scope.ends_with('.')
+            || scope.contains("..")
+        {
+            return false;
+        }
+        scope
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+    }
+
+    /// Validates that an alias label obeys scope naming practices:
+    /// non-empty, max 255 bytes, starts with `[a-z0-9]`, no `_`, no `..`, no trailing `.`,
+    /// and only `[a-z0-9.-]`.
+    pub fn is_valid_alias_label(label: &str) -> bool {
+        let clean = label.strip_prefix('@').unwrap_or(label);
+        if clean.is_empty()
+            || clean.len() > 255
+            || clean.ends_with('.')
+            || clean.contains("..")
+        {
+            return false;
+        }
+        let bytes = clean.as_bytes();
+        if !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit()) {
+            return false;
+        }
+        bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'.' || *b == b'-')
+    }
+
+    /// Validates that a record type (`rt`) only uses `[a-zA-Z0-9:.-]` (no `_`, max 128 bytes).
+    pub fn is_valid_rt(rt: &str) -> bool {
+        !rt.is_empty()
+            && rt.len() <= 128
+            && rt
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'-' || b == b'.')
+    }
+
     /// # check_curr_hash
     /// Checks if the Rhex's proposed `curr` matches the calculated
     /// final hash of the object
@@ -128,6 +176,8 @@ pub enum CheckStatus {
     InvalidUsher,
     NotMe,
     RtNotAllowed,
+    InvalidScope(String),
+    InvalidRt(String),
     DataBloated(usize),
     InteractionAborted {
         transform: String,
@@ -251,6 +301,8 @@ impl fmt::Display for CheckStatus {
             ),
             CheckStatus::RhexBloated(size) => write!(f, "R⬢ is bloated. Total size is {}", size),
             CheckStatus::RtNotAllowed => write!(f, "R⬢ type not allowed by policy"),
+            CheckStatus::InvalidScope(s) => write!(f, "Invalid scope name: {}", s),
+            CheckStatus::InvalidRt(rt) => write!(f, "Invalid record type: {}", rt),
             CheckStatus::SchemaFailed(reason) => write!(f, "Schema failed because: {}", reason),
             CheckStatus::SchemaNotFound(schema) => write!(f, "Schema not found ({})", schema),
             CheckStatus::SignatureInvalid(pos) => {

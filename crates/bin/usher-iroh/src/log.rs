@@ -1,1 +1,1 @@
-pub use util::log::*;
+pub use lattice::util::log::*;

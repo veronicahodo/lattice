@@ -2,13 +2,13 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::{
+use lattice::comms::{
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType},
     submit::PeerClient,
 };
 use iroh::PublicKey;
 use key::{Key, enclave::Enclave};
-use scope::rhex::{
+use lattice::scope::rhex::{
     Rhex,
     signature::{RhexSignature, RhexSignatureType},
 };

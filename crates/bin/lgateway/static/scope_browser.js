@@ -241,25 +241,69 @@
   }
 
   function parseBindRef(entry, currentScope = "") {
-    const rawBind = entry?.bind || "";
-    if (entry?.scope) {
-      const resolved = resolveScopePattern(entry.scope, currentScope);
-      return { scope: resolved === currentScope ? null : resolved, key: rawBind };
+    let rawBind = (entry?.bind || "").trim();
+    const cur = (currentScope || "").trim();
+    if (/^rhex:\/\//i.test(rawBind)) {
+      return { scope: null, fetchScope: cur, pinId: null, key: "" };
     }
-    if (rawBind.startsWith("lattice://") || rawBind.startsWith("rhex://")) {
-      const rest = rawBind.slice(7);
-      const hashIdx = rest.indexOf("#");
-      if (hashIdx !== -1) {
-        const resolved = resolveScopePattern(rest.slice(0, hashIdx), currentScope);
-        return { scope: resolved === currentScope ? null : resolved, key: rest.slice(hashIdx + 1).trim() };
-      }
+    if (/^lattice:\/\//i.test(rawBind)) {
+      rawBind = rawBind.slice(10);
+    }
+    if (entry?.scope && !rawBind.includes("::")) {
+      const resolved = resolveScopePattern(entry.scope, cur);
+      return {
+        scope: resolved === cur ? null : resolved,
+        fetchScope: resolved || cur,
+        pinId: null,
+        key: rawBind,
+      };
     }
     const dblColon = rawBind.indexOf("::");
     if (dblColon !== -1) {
-      const resolved = resolveScopePattern(rawBind.slice(0, dblColon), currentScope);
-      return { scope: resolved === currentScope ? null : resolved, key: rawBind.slice(dblColon + 2).trim() };
+      const targetPart = rawBind.slice(0, dblColon).trim();
+      const key = rawBind.slice(dblColon + 2).trim();
+      if (!targetPart) {
+        return { scope: null, fetchScope: cur, pinId: null, key };
+      }
+      const slashIdx = targetPart.indexOf("/");
+      const scopeRaw = slashIdx === -1 ? targetPart : targetPart.slice(0, slashIdx);
+      const pinId = slashIdx === -1 ? null : (targetPart.slice(slashIdx + 1).trim() || null);
+      const resolved = scopeRaw ? resolveScopePattern(scopeRaw, cur) : cur;
+      return {
+        scope: resolved === cur ? null : resolved,
+        fetchScope: resolved || cur,
+        pinId,
+        key,
+      };
     }
-    return { scope: null, key: rawBind };
+    return { scope: null, fetchScope: cur, pinId: null, key: rawBind };
+  }
+
+  function resolvePinnedCutoff(items, pinId) {
+    if (!pinId || !Array.isArray(items) || !items.length) return null;
+    const clean = pinId.trim();
+    if (clean.startsWith("@")) {
+      const aliasName = clean.slice(1).toLowerCase();
+      let aliasTarget = null;
+      for (const it of items) {
+        if (it.intent?.rt === "alias:set") {
+          const dv = it.data_view?.json || {};
+          const lbl = String(dv.label || "").replace(/^@/, "").toLowerCase();
+          if (lbl === aliasName && dv.address) aliasTarget = String(dv.address).toLowerCase();
+        }
+      }
+      if (aliasTarget) {
+        const hit = items.find((it) => String(it.curr || "").toLowerCase() === aliasTarget);
+        if (hit) return hit.context?.at ?? null;
+      }
+      if (aliasName === "latest") {
+        return items[items.length - 1]?.context?.at ?? null;
+      }
+      return null;
+    }
+    const norm = clean.replace(/^hex:/i, "").toLowerCase();
+    const hit = items.find((it) => String(it.curr || "").toLowerCase() === norm || String(it.curr || "").toLowerCase().startsWith(norm));
+    return hit ? (hit.context?.at ?? null) : null;
   }
 
   function extractLinkedScopes(lens, currentScope) {
@@ -314,8 +358,21 @@
         return { ...item, entries: hydrateLensEntries(item.entries, localValues, linkedValuesByScope, localHistory, linkedHistoryByScope, currentScope) };
       }
       const ref = parseBindRef(item, currentScope);
-      const sourceMap = ref.scope ? linkedValuesByScope[ref.scope] || {} : localValues;
-      const histMap = ref.scope ? linkedHistoryByScope[ref.scope] || {} : localHistory;
+      let sourceMap = ref.scope ? linkedValuesByScope[ref.scope] || {} : localValues;
+      let histMap = ref.scope ? linkedHistoryByScope[ref.scope] || {} : localHistory;
+      if (ref.pinId) {
+        const targetItems = ref.scope
+          ? (sbState.active.linkedStatus?.[ref.scope]?.items || [])
+          : (sbState.active.items || []);
+        const pinCutoff = resolvePinnedCutoff(targetItems, ref.pinId);
+        if (pinCutoff !== null) {
+          sourceMap = scrapeValueSetMap(targetItems, pinCutoff);
+          histMap = scrapeValueHistory(targetItems, pinCutoff);
+        } else {
+          sourceMap = {};
+          histMap = {};
+        }
+      }
       const val = ref.key && sourceMap[ref.key] !== undefined ? sourceMap[ref.key] : item.default_value;
       const history = ref.key && histMap[ref.key] ? histMap[ref.key] : [];
       let resolvedWidget = item.widget;
@@ -404,6 +461,7 @@
           viewObj.linkedStatus[targetScope] = {
             status: "synced",
             count: rec.items.length,
+            items: rec.items,
             valuesMap: rec.valuesMap,
             historyMap: rec.historyMap,
           };
@@ -588,8 +646,37 @@
 
     const hasFilter = (a.rtFilterTerms || []).length > 0;
     const keyCount = steps.filter((s) => s.keyframe).length;
+    const windowed = steps.length > 20;
+    const winSize = 10;
+    let winStart = 0;
+    let winEnd = steps.length;
+    if (windowed) {
+      winStart = Math.floor(idx / winSize) * winSize;
+      winEnd = Math.min(steps.length, winStart + winSize);
+      if (winEnd - winStart < winSize) {
+        winStart = Math.max(0, winEnd - winSize);
+      }
+    }
+
+    const prev10Btn = document.getElementById("tlPrev10Btn");
+    const next10Btn = document.getElementById("tlNext10Btn");
+    const prevBtn = document.getElementById("tlPrevBtn");
+    const nextBtn = document.getElementById("tlNextBtn");
+    if (prev10Btn) {
+      prev10Btn.classList.toggle("hidden", !windowed);
+      prev10Btn.disabled = idx <= 0;
+    }
+    if (next10Btn) {
+      next10Btn.classList.toggle("hidden", !windowed);
+      next10Btn.disabled = idx >= steps.length - 1;
+    }
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx >= steps.length - 1;
+
     dotsEl.innerHTML = steps
-      .map((st, i) => {
+      .slice(winStart, winEnd)
+      .map((st, offset) => {
+        const i = winStart + offset;
         const active = i === idx;
         const past = i < idx;
         const kf = st.keyframe !== false;
@@ -602,7 +689,7 @@
         const ringStyle = kf
           ? `background:${bg};border:2px solid ${active ? "var(--lg-text)" : "var(--lg-accent)"};box-shadow:0 0 6px rgba(46,242,184,0.35)`
           : `background:${bg};border:1px solid var(--lg-border)`;
-        const title = `${st.rt}${kf && hasFilter ? " ★ keyframe" : hasFilter ? " (skipped)" : ""} · ${formatGTHover(st.at)}`;
+        const title = `#${i + 1} ${st.rt}${kf && hasFilter ? " ★ keyframe" : hasFilter ? " (skipped)" : ""} · ${formatGTHover(st.at)}`;
         return `<button type="button" data-tl-step="${i}" title="${esc(title)}" class="${sizeCls} rounded-full transition-transform cursor-pointer ${active ? "scale-125" : "hover:scale-110"}" style="${ringStyle}"></button>`;
       })
       .join("");
@@ -611,7 +698,12 @@
       btn.addEventListener("click", () => setTimeStep(Number(btn.dataset.tlStep)));
     });
 
-    if (stepLabel) { const kfTag = hasFilter ? `Keyframes ${keyCount}/${steps.length} · ` : ""; stepLabel.textContent = `${kfTag}Step ${idx + 1}/${steps.length} · ${timeStr}`; stepLabel.title = formatGTHover(cur.at); }
+    if (stepLabel) {
+      const kfTag = hasFilter ? `Keyframes ${keyCount}/${steps.length} · ` : "";
+      const winTag = windowed ? `[${winStart + 1}–${winEnd}] · ` : "";
+      stepLabel.textContent = `${kfTag}${winTag}Step ${idx + 1}/${steps.length} · ${timeStr}`;
+      stepLabel.title = formatGTHover(cur.at);
+    }
     if (latestBtn) latestBtn.className = `lg-pill text-[10px] ${isLatest ? "lg-pill-on" : ""}`;
 
     if (isLatest) {
@@ -630,6 +722,7 @@
     a.selectedStepIdx = Math.min(max, Math.max(0, idx));
     drawTimelineBar();
     drawActiveChain();
+    drawActiveData();
     drawActiveLens();
   }
 
@@ -697,6 +790,212 @@
     });
   }
 
+
+  function buildDataTree(valuesMap) {
+    const root = { name: "", path: "", children: {}, hasValue: false, value: undefined };
+    const keys = Object.keys(valuesMap || {}).sort();
+    for (const fullKey of keys) {
+      const val = valuesMap[fullKey];
+      const parts = fullKey.split(".").filter((seg) => seg.length > 0);
+      const segments = parts.length ? parts : [fullKey];
+      let cur = root;
+      let accPath = "";
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        accPath = accPath ? `${accPath}.${seg}` : seg;
+        if (!cur.children[seg]) {
+          cur.children[seg] = { name: seg, path: accPath, children: {}, hasValue: false, value: undefined };
+        }
+        cur = cur.children[seg];
+      }
+      cur.hasValue = true;
+      cur.value = val;
+      cur.fullKey = fullKey;
+    }
+    return root;
+  }
+
+  function formatDataLeaf(val) {
+    if (val === null) return { type: "null", text: "null", full: "null", cls: "lg-muted italic" };
+    if (val === undefined) return { type: "undefined", text: "undefined", full: "undefined", cls: "lg-muted italic" };
+    if (typeof val === "boolean") return { type: "bool", text: String(val), full: String(val), cls: "lg-accent-text font-semibold" };
+    if (typeof val === "number") return { type: "num", text: String(val), full: String(val), cls: "font-semibold", style: "color:var(--lg-accent)" };
+    if (typeof val === "string") {
+      const full = val;
+      const shown = val.length > 140 ? val.slice(0, 140) + "…" : val;
+      return { type: "str", text: `"${shown}"`, full, cls: "" };
+    }
+    if (Array.isArray(val)) {
+      const raw = JSON.stringify(val);
+      const pretty = JSON.stringify(val, null, 2);
+      const shown = raw.length > 140 ? raw.slice(0, 140) + "…" : raw;
+      return { type: `arr(${val.length})`, text: shown, full: pretty, cls: "lg-muted" };
+    }
+    if (typeof val === "object") {
+      const raw = JSON.stringify(val);
+      const pretty = JSON.stringify(val, null, 2);
+      const shown = raw.length > 140 ? raw.slice(0, 140) + "…" : raw;
+      return { type: "obj", text: shown, full: pretty, cls: "lg-muted" };
+    }
+    return { type: typeof val, text: String(val), full: String(val), cls: "" };
+  }
+
+  function renderDataTree(container, items, cutoffAt = null) {
+    if (!container) return;
+    const valuesMap = scrapeValueSetMap(items, cutoffAt);
+    const totalKeys = Object.keys(valuesMap).length;
+    if (!totalKeys) {
+      container.innerHTML = '<div class="lg-surface-alt p-6 text-center text-xs lg-muted">No <span class="mono">value:set</span> records up to this point in the timeline.</div>';
+      return;
+    }
+
+    const root = buildDataTree(valuesMap);
+    const collapsedPaths = new Set();
+    let filterText = "";
+
+    const nodeMatchesFilter = (node, q) => {
+      if (!q) return true;
+      if ((node.path || "").toLowerCase().includes(q) || (node.fullKey || "").toLowerCase().includes(q)) return true;
+      if (node.hasValue && String(node.value ?? "").toLowerCase().includes(q)) return true;
+      return Object.values(node.children).some((child) => nodeMatchesFilter(child, q));
+    };
+
+    const countLeaves = (node) => {
+      let n = node.hasValue ? 1 : 0;
+      for (const ch of Object.values(node.children)) n += countLeaves(ch);
+      return n;
+    };
+
+    const collectBranchPaths = (node, out = []) => {
+      const kids = Object.values(node.children);
+      if (kids.length && node.path) out.push(node.path);
+      for (const ch of kids) collectBranchPaths(ch, out);
+      return out;
+    };
+
+    const renderNode = (node, depth) => {
+      const q = filterText.trim().toLowerCase();
+      if (!nodeMatchesFilter(node, q)) return "";
+      const childKeys = Object.keys(node.children).sort();
+      const hasChildren = childKeys.length > 0;
+      const isCollapsed = !q && collapsedPaths.has(node.path);
+      const indentPx = depth * 16;
+
+      let html = "";
+      if (hasChildren) {
+        const leafCount = countLeaves(node);
+        const caret = isCollapsed ? "▸" : "▾";
+        const bindKey = node.fullKey || node.path;
+        const inlineVal = node.hasValue ? formatDataLeaf(node.value) : null;
+        html += `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded hover:bg-black/10 dark:hover:bg-white/5 transition-colors" style="padding-left:${indentPx + 10}px">
+            <button type="button" data-tree-toggle="${esc(node.path)}" class="flex items-center gap-1.5 min-w-0 text-left flex-1 cursor-pointer">
+              <span class="mono text-xs lg-muted w-3 shrink-0">${caret}</span>
+              <span class="mono text-xs font-semibold lg-accent-text truncate">${esc(node.name)}</span>
+              <span class="lg-pill text-[10px] py-0 px-1.5">${leafCount}</span>
+              ${inlineVal ? `<span class="mono text-xs ${inlineVal.cls} truncate ml-1" title="${esc(inlineVal.full)}">${esc(inlineVal.text)}</span>` : ""}
+            </button>
+            ${node.hasValue ? `<button type="button" data-copy-bind="::${esc(bindKey)}" class="lg-pill text-[10px] mono shrink-0 cursor-pointer hover:opacity-80" title="Copy Lens bind reference ::${esc(bindKey)}">::${esc(bindKey)}</button>` : ""}
+          </div>
+        `;
+        if (!isCollapsed) {
+          html += `<div class="border-l border-white/10" style="margin-left:${indentPx + 16}px">`;
+          for (const ck of childKeys) {
+            html += renderNode(node.children[ck], 0);
+          }
+          html += `</div>`;
+        }
+      } else {
+        const fmt = formatDataLeaf(node.value);
+        const bindKey = node.fullKey || node.path;
+        html += `
+          <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-2.5 py-1.5 rounded hover:bg-black/10 dark:hover:bg-white/5 transition-colors" style="padding-left:${indentPx + 10}px">
+            <div class="flex items-baseline gap-2 min-w-0 flex-1">
+              <span class="mono text-xs font-medium shrink-0">${esc(node.name)}</span>
+              <span class="lg-pill text-[10px] mono py-0 px-1 shrink-0">${esc(fmt.type)}</span>
+              <span class="mono text-xs ${fmt.cls} break-all" ${fmt.style ? `style="${fmt.style}"` : ""} title="${esc(fmt.full)}">${esc(fmt.text)}</span>
+            </div>
+            <button type="button" data-copy-bind="::${esc(bindKey)}" class="lg-pill text-[10px] mono shrink-0 cursor-pointer hover:opacity-80" title="Copy Lens bind reference ::${esc(bindKey)}">::${esc(bindKey)}</button>
+          </div>
+        `;
+      }
+      return html;
+    };
+
+    container.innerHTML = `
+      <div class="lg-surface-alt p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2" style="border-bottom:var(--lg-bw) solid var(--lg-border)">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold">Scope State</span>
+            <span class="lg-pill mono">${totalKeys} key${totalKeys === 1 ? "" : "s"}</span>
+            <span class="lg-muted">${cutoffAt !== null ? "at selected timeline step" : "at latest"}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input type="text" data-data-filter placeholder="Filter keys or values..." class="lg-input mono w-44 py-1 text-[11px]" />
+            <button type="button" data-tree-expand-all class="lg-btn lg-btn-secondary px-2 py-1 text-[11px]">Expand All</button>
+            <button type="button" data-tree-collapse-all class="lg-btn lg-btn-secondary px-2 py-1 text-[11px]">Collapse All</button>
+          </div>
+        </div>
+        <div data-tree-body class="space-y-0.5 max-h-[65vh] overflow-y-auto pr-1"></div>
+      </div>
+    `;
+
+    const bodyEl = container.querySelector("[data-tree-body]");
+    const filterEl = container.querySelector("[data-data-filter]");
+
+    const paintTree = () => {
+      const topKeys = Object.keys(root.children).sort();
+      const rendered = topKeys.map((k) => renderNode(root.children[k], 0)).join("");
+      bodyEl.innerHTML = rendered || '<div class="py-4 text-center text-xs lg-muted">No matching keys.</div>';
+      bodyEl.querySelectorAll("[data-tree-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const path = btn.dataset.treeToggle;
+          if (collapsedPaths.has(path)) collapsedPaths.delete(path);
+          else collapsedPaths.add(path);
+          paintTree();
+        });
+      });
+      bodyEl.querySelectorAll("[data-copy-bind]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ref = btn.dataset.copyBind;
+          try {
+            await navigator.clipboard.writeText(ref);
+            global.LGateway?.Shell?.showToast?.(`Copied ${ref}`, "success");
+          } catch (_) {
+            global.LGateway?.Shell?.showToast?.(ref, "info");
+          }
+        });
+      });
+    };
+
+    filterEl?.addEventListener("input", () => {
+      filterText = filterEl.value || "";
+      paintTree();
+    });
+    container.querySelector("[data-tree-expand-all]")?.addEventListener("click", () => {
+      collapsedPaths.clear();
+      paintTree();
+    });
+    container.querySelector("[data-tree-collapse-all]")?.addEventListener("click", () => {
+      collectBranchPaths(root).forEach((bp) => collapsedPaths.add(bp));
+      paintTree();
+    });
+
+    paintTree();
+  }
+
+  function drawActiveData() {
+    const a = sbState.active;
+    const container = document.getElementById("dataTreeContainer");
+    if (!container) return;
+    if (a.loadError) {
+      container.innerHTML = renderScopeErrorCard(a.loadError, a.scope);
+      container.querySelector("[data-retry-scope]")?.addEventListener("click", () => openScope(a.scope));
+      return;
+    }
+    renderDataTree(container, a.items, getActiveCutoff(a));
+  }
+
   function drawPinnedViews() {
     const wrap = document.getElementById("pinnedSectionWrap");
     const stack = document.getElementById("pinnedViewsStack");
@@ -736,10 +1035,9 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5">
-            ${hasLens ? `
-              <button type="button" data-pin-mode="chain" class="lg-pill ${pin.viewMode === "chain" ? "lg-pill-on" : ""}">Chain</button>
-              <button type="button" data-pin-mode="lens" class="lg-pill ${pin.viewMode === "lens" ? "lg-pill-on" : ""}">Lens</button>
-            ` : ""}
+            <button type="button" data-pin-mode="chain" class="lg-pill ${pin.viewMode === "chain" ? "lg-pill-on" : ""}">Chain</button>
+            <button type="button" data-pin-mode="data" class="lg-pill ${pin.viewMode === "data" ? "lg-pill-on" : ""}">Data</button>
+            ${hasLens ? `<button type="button" data-pin-mode="lens" class="lg-pill ${pin.viewMode === "lens" ? "lg-pill-on" : ""}">Lens</button>` : ""}
             <button type="button" data-pin-focus class="lg-btn lg-btn-secondary p-1.5" title="Focus above">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
             </button>
@@ -765,6 +1063,10 @@
 
       card.querySelector('[data-pin-mode="chain"]')?.addEventListener("click", () => {
         pin.viewMode = "chain";
+        drawPinnedViews();
+      });
+      card.querySelector('[data-pin-mode="data"]')?.addEventListener("click", () => {
+        pin.viewMode = "data";
         drawPinnedViews();
       });
       card.querySelector('[data-pin-mode="lens"]')?.addEventListener("click", () => {
@@ -798,6 +1100,7 @@
         syncActiveControlsFromState();
         drawTimelineBar();
         drawActiveChain();
+        drawActiveData();
         drawActiveLens();
         drawPinnedViews();
       });
@@ -805,7 +1108,9 @@
       if (!pin.collapsed) {
         const contentEl = card.querySelector("[data-pin-content]");
         const cutoff = getActiveCutoff(pin);
-        if (pin.viewMode === "chain" || !pin.lens) {
+        if (pin.viewMode === "data") {
+          renderDataTree(contentEl, pin.items, cutoff);
+        } else if (pin.viewMode === "chain" || !pin.lens) {
           renderRhexGrid(contentEl, pin.items, {
             rtFilterTerms: pin.rtFilterTerms,
             expandedIndices: pin.expandedIndices,
@@ -838,14 +1143,19 @@
 
   function syncActiveControlsFromState() {
     const a = sbState.active;
-    document.getElementById("fetchScopeName").value = a.scope;
+    if (global.LGateway?.Shell?.state?.activeTab === "scope") global.LGateway.Shell.setAddressBar?.(a.scope);
     const hasLens = Boolean(a.lens);
-    document.getElementById("viewModeSwitchWrap")?.classList.toggle("hidden", !hasLens);
-    const isLens = hasLens && a.viewMode === "lens";
-    document.getElementById("scopeChainView").classList.toggle("hidden", isLens);
-    document.getElementById("scopeLensView").classList.toggle("hidden", !isLens);
-    document.getElementById("viewModeChainBtn").className = `lg-pill ${!isLens ? "lg-pill-on" : ""}`;
-    document.getElementById("viewModeLensBtn").className = `lg-pill ${isLens ? "lg-pill-on" : ""}`;
+    const hasScopeOrItems = Boolean(a.scope) || (a.items || []).length > 0 || hasLens;
+    document.getElementById("viewModeSwitchWrap")?.classList.toggle("hidden", !hasScopeOrItems);
+    document.getElementById("viewModeLensBtn")?.classList.toggle("hidden", !hasLens);
+    const mode = (a.viewMode === "lens" && hasLens) ? "lens" : (a.viewMode === "data" ? "data" : "chain");
+    document.getElementById("scopeChainView")?.classList.toggle("hidden", mode !== "chain");
+    document.getElementById("scopeDataView")?.classList.toggle("hidden", mode !== "data");
+    document.getElementById("scopeLensView")?.classList.toggle("hidden", mode !== "lens");
+    document.getElementById("viewModeChainBtn").className = `lg-pill ${mode === "chain" ? "lg-pill-on" : ""}`;
+    const dataBtn = document.getElementById("viewModeDataBtn");
+    if (dataBtn) dataBtn.className = `lg-pill ${mode === "data" ? "lg-pill-on" : ""}`;
+    document.getElementById("viewModeLensBtn").className = `lg-pill ${mode === "lens" ? "lg-pill-on" : ""} ${hasLens ? "" : "hidden"}`;
   }
 
   function tackCurrentView({ openNewAbove = false } = {}) {
@@ -890,9 +1200,10 @@
       syncActiveControlsFromState();
       drawTimelineBar();
       drawActiveChain();
+      drawActiveData();
       drawActiveLens();
       drawScopeActionBar();
-      document.getElementById("fetchScopeName")?.focus();
+      document.getElementById("globalAddressInput")?.focus();
       global.LGateway.Shell.showToast("Tacked below — ready for new scope above.", "success");
     } else {
       global.LGateway.Shell.showToast(`Pinned ${a.scope || "-root-"} below.`, "success");
@@ -903,7 +1214,7 @@
   async function openScope(scope, identifiers = []) {
     const Shell = global.LGateway.Shell;
     const cleanScope = (scope || "").trim();
-    document.getElementById("fetchScopeName").value = cleanScope;
+    if (Shell.state.activeTab === "scope") Shell.setAddressBar?.(cleanScope);
     const idInp = document.getElementById("fetchIdentifiers");
     if (idInp) idInp.value = (identifiers || []).join(", ");
     recordRecentScope(cleanScope);
@@ -930,6 +1241,7 @@
       syncActiveControlsFromState();
       drawTimelineBar();
       drawActiveChain();
+      drawActiveData();
       drawActiveLens();
       drawScopeActionBar();
       drawPinnedViews();
@@ -1063,6 +1375,7 @@
       syncActiveControlsFromState();
       drawTimelineBar();
       drawActiveChain();
+      drawActiveData();
       drawActiveLens();
       drawScopeActionBar();
       if (defaultLens) autoFetchLinkedScopesForView(sbState.active, drawActiveLens);
@@ -1076,6 +1389,7 @@
       syncActiveControlsFromState();
       drawTimelineBar();
       drawActiveChain();
+      drawActiveData();
       drawActiveLens();
       clearScopeActionBar();
       Shell.showToast(`Scope fetch failed: ${err.message}`, "error");
@@ -1191,9 +1505,8 @@
         const rt = btn.dataset.scopeActionRt;
         if (viewKey && Shell.state.keys?.some((k) => k.pubkey === viewKey)) {
           Shell.state.activeAuthorKey = viewKey;
-          const badge = document.getElementById("activeAppendKeyBadge");
-          const found = Shell.state.keys.find((k) => k.pubkey === viewKey);
-          if (badge && found) badge.textContent = `${found.sigil} ${found.label}`;
+          Shell.state.browsingKey = viewKey;
+          Shell.updateActiveKeyBadge?.();
         }
         global.LGateway?.Append?.prefill?.({ scope: sbState.active.scope, rt });
         Shell.switchTab("append");
@@ -1227,26 +1540,45 @@
     document.getElementById("tackAndNewBtn")?.addEventListener("click", () => tackCurrentView({ openNewAbove: true }));
     document.getElementById("pinOnlyBtn")?.addEventListener("click", () => tackCurrentView({ openNewAbove: false }));
 
-    document.getElementById("tlPrevBtn")?.addEventListener("click", () => {
+    function stepTimelineBy(delta) {
       const steps = sbState.active.timeSteps || [];
+      if (!steps.length) return;
       const cur = sbState.active.selectedStepIdx < 0 ? steps.length - 1 : sbState.active.selectedStepIdx;
-      let target = cur - 1;
-      while (target > 0 && steps[target] && !steps[target].keyframe) target--;
-      setTimeStep(Math.max(0, target));
-    });
-    document.getElementById("tlNextBtn")?.addEventListener("click", () => {
-      const steps = sbState.active.timeSteps || [];
-      const cur = sbState.active.selectedStepIdx < 0 ? steps.length - 1 : sbState.active.selectedStepIdx;
-      let target = cur + 1;
-      while (target < steps.length - 1 && steps[target] && !steps[target].keyframe) target++;
-      setTimeStep(Math.min(steps.length - 1, target));
-    });
+      const hasFilter = (sbState.active.rtFilterTerms || []).length > 0;
+      if (!hasFilter) {
+        setTimeStep(Math.min(steps.length - 1, Math.max(0, cur + delta)));
+        return;
+      }
+      const dir = delta < 0 ? -1 : 1;
+      let remaining = Math.abs(delta);
+      let target = cur;
+      while (remaining > 0) {
+        let next = target + dir;
+        while (next > 0 && next < steps.length - 1 && steps[next] && !steps[next].keyframe) {
+          next += dir;
+        }
+        if (next < 0 || next >= steps.length) break;
+        target = next;
+        remaining--;
+      }
+      setTimeStep(Math.min(steps.length - 1, Math.max(0, target)));
+    }
+
+    document.getElementById("tlPrev10Btn")?.addEventListener("click", () => stepTimelineBy(-10));
+    document.getElementById("tlPrevBtn")?.addEventListener("click", () => stepTimelineBy(-1));
+    document.getElementById("tlNextBtn")?.addEventListener("click", () => stepTimelineBy(1));
+    document.getElementById("tlNext10Btn")?.addEventListener("click", () => stepTimelineBy(10));
     document.getElementById("tlLatestBtn")?.addEventListener("click", () => setTimeStep(sbState.active.timeSteps.length - 1));
     document.getElementById("jumpLatestBannerBtn")?.addEventListener("click", () => setTimeStep(sbState.active.timeSteps.length - 1));
 
     document.getElementById("viewModeChainBtn").addEventListener("click", () => {
       sbState.active.viewMode = "chain";
       syncActiveControlsFromState();
+    });
+    document.getElementById("viewModeDataBtn")?.addEventListener("click", () => {
+      sbState.active.viewMode = "data";
+      syncActiveControlsFromState();
+      drawActiveData();
     });
     document.getElementById("viewModeLensBtn").addEventListener("click", () => {
       sbState.active.viewMode = "lens";
@@ -1296,6 +1628,7 @@
       }
       a.viewMode = "lens";
       document.getElementById("scopeChainView").classList.add("hidden");
+      document.getElementById("scopeDataView")?.classList.add("hidden");
       document.getElementById("scopeLensView").classList.remove("hidden");
       inlineEd?.classList.remove("hidden");
       const seed = a.lens || { name: "Custom Lens", entries: [] };
@@ -1376,6 +1709,7 @@
       sbState.active.selectedStepIdx = sbState.active.timeSteps.length - 1;
       drawTimelineBar();
       drawActiveChain();
+      drawActiveData();
       drawActiveLens();
     };
     const rtFilterEl = document.getElementById("rtFilterInput");
@@ -1391,12 +1725,7 @@
       });
     });
 
-    document.getElementById("scopeFetchForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const scope = document.getElementById("fetchScopeName").value.trim();
-      const identifiers = document.getElementById("fetchIdentifiers").value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-      openScope(scope, identifiers);
-    });
+
 
     global.addEventListener("lg:browsing-key-changed", () => {
       clearScopeActionBar();
@@ -1418,6 +1747,7 @@
   global.LGateway = global.LGateway || {};
   global.LGateway.ScopeBrowser = {
     openScope,
+    getCurrentScope: () => sbState.active.scope,
     tackCurrentView,
     setTimeStep,
     parseBindRef,

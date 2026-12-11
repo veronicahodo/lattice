@@ -2,7 +2,7 @@ use std::{collections::HashMap, fs};
 
 use anyhow::Result;
 use iroh::PublicKey;
-use scope::{
+use crate::scope::{
     Scope,
     membership::Membership,
     rhex::{
@@ -11,7 +11,7 @@ use scope::{
     },
 };
 // use transform::registry::TransformRegistry;
-use util::verbose_println;
+use crate::util::verbose_println;
 
 use crate::Lattice;
 
@@ -89,7 +89,7 @@ impl Lattice {
         let len = self.scopes.len();
         if len == 0 {
             let genesis_key = PublicKey::from_bytes(&Lattice::GENESIS_KEY)?;
-            let genesis_sigil = scope::rhex::signature::sigil_bytes_for_pk(genesis_key.as_bytes());
+            let genesis_sigil = crate::scope::rhex::signature::sigil_bytes_for_pk(genesis_key.as_bytes());
             let mut new_root: Scope = Scope::new_with_sigil(&"".to_string(), genesis_sigil, &genesis_key)?;
             new_root.add_membership(
                 "world_line_zero".to_string(),

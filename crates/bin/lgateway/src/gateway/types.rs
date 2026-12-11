@@ -1,4 +1,4 @@
-use rhex::web::WebFormItem;
+use lattice::web::WebFormItem;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -13,6 +13,7 @@ pub struct StoredKeyInfo {
 pub struct GetKeysResponse {
     pub keys: Vec<StoredKeyInfo>,
     pub genesis_ms: Option<i64>,
+    pub default_usher: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +82,10 @@ pub struct PostAppend {
 pub struct PostAppendResponse {
     pub action: u8,
     pub status: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub final_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Vec<WebRhex>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +126,7 @@ pub struct WebRhex {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebRhexIntent {
+    #[serde(default)]
     pub prev: String,
     pub scope: String,
     pub author: String,
@@ -129,8 +135,10 @@ pub struct WebRhexIntent {
     pub author_sigil: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usher_sigil: Option<String>,
+    #[serde(default)]
     pub schema: String,
     pub rt: String,
+    #[serde(default)]
     pub data_hash: String,
 }
 

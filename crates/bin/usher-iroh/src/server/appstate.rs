@@ -1,13 +1,13 @@
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 
-use iam::IAm;
+use lattice::iam::IAm;
 use key::enclave::Enclave;
 use lattice::{Lattice, usher::UsherMap};
 use transform::registry::TransformRegistry;
 
-use blobstore::BlobStore;
-use crate::{gossip::{GossipService, blob_sync::BlobSyncQueue}, storage::StorageRuntime, swarm::SwarmRegistry};
+use lattice::blobstore::BlobStore;
+use crate::{access::KeyAccessList, gossip::{GossipService, blob_sync::BlobSyncQueue}, storage::StorageRuntime, swarm::SwarmRegistry};
 
 pub type DelayTracker = Arc<RwLock<HashMap<(String, [u8; 10], String), u64>>>;
 
@@ -24,4 +24,5 @@ pub struct AppState {
     pub delay_tracker: DelayTracker,
     pub blob_store: Arc<RwLock<BlobStore>>,
     pub blob_sync: BlobSyncQueue,
+    pub access_list: Arc<RwLock<KeyAccessList>>,
 }

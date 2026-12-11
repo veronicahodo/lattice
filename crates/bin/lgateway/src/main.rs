@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::PublicKey;
 use key::{Key, enclave::Enclave};
 use lgateway::{build_state_from_enclave, start_gateway};
-use util::log;
+use lattice::util::log;
 
 #[tokio::main]
 async fn main() -> Result<()> {

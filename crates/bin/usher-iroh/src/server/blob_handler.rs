@@ -3,12 +3,12 @@ use std::{
     fmt,
     io::SeekFrom,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Result, bail};
-use blobstore::ScopeTier;
-use comms::blob::{
+use lattice::blobstore::ScopeTier;
+use lattice::comms::blob::{
     BlobCapToken, BlobStreamReply, BlobStreamRequest, read_cbor_frame, write_cbor_frame,
 };
 use iroh::{
@@ -16,12 +16,15 @@ use iroh::{
     endpoint::{Connection, RecvStream, SendStream},
     protocol::{AcceptError, ProtocolHandler},
 };
-use lattice::rhex::{check::CheckStatus, signature::RhexSignatureType};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use lattice::{Rhex, rhex::{check::CheckStatus, signature::RhexSignatureType}};
+use tokio::{io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt}, sync::Semaphore};
 
 use crate::{config::UsherIrohConfig, log, server::appstate::AppState, usher::{check_delay, record_delay}};
 
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
+const MAX_BLOB_STREAMS_PER_CONN: usize = 64;
+const BLOB_IO_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_BLOB_PUSH_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct BlobHandler {
@@ -44,10 +47,16 @@ impl ProtocolHandler for BlobHandler {
             format!("conn {}", log::short_key(&remote_pk)),
         );
 
+        let stream_sem = Arc::new(Semaphore::new(MAX_BLOB_STREAMS_PER_CONN));
         while let Ok((send_stream, recv_stream)) = connection.accept_bi().await {
+            let Ok(permit) = stream_sem.clone().try_acquire_owned() else {
+                log::warn("blob", format!("stream limit hit for {}", log::short_key(&remote_pk)));
+                continue;
+            };
             let appstate = self.appstate.clone();
             let config = Arc::clone(&self.config);
             tokio::spawn(async move {
+                let _permit = permit;
                 if let Err(e) =
                     handle_blob_stream(send_stream, recv_stream, remote_pk, config, appstate).await
                 {
@@ -148,16 +157,33 @@ async fn handle_blob_stream(
     config: Arc<UsherIrohConfig>,
     appstate: AppState,
 ) -> Result<()> {
-    let req: BlobStreamRequest = match read_cbor_frame(&mut recv).await {
-        Ok(r) => r,
-        Err(e) => {
+    let req: BlobStreamRequest = match tokio::time::timeout(BLOB_IO_TIMEOUT, read_cbor_frame(&mut recv)).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => {
             let _ = write_cbor_frame(&mut send, &BlobStreamReply::err(e.to_string())).await;
             let _ = send.finish();
             let _ = send.stopped().await;
             return Err(e);
         }
+        Err(_) => {
+            let _ = write_cbor_frame(&mut send, &BlobStreamReply::err("Blob request header timed out")).await;
+            let _ = send.finish();
+            let _ = send.stopped().await;
+            bail!("Blob request header timed out");
+        }
     };
     let now_gt = time::get_current_time();
+    if let Some(reason) = appstate
+        .access_list
+        .read()
+        .await
+        .is_blocked_endpoint(&remote_pk, now_gt)
+    {
+        let _ = write_cbor_frame(&mut send, &BlobStreamReply::err(format!("Blocked: {reason}"))).await;
+        let _ = send.finish();
+        let _ = send.stopped().await;
+        bail!("Blocked endpoint {}: {reason}", log::short_key(&remote_pk));
+    }
     let now_ms = now_unix_ms();
 
     match req {
@@ -166,6 +192,12 @@ async fn handle_blob_stream(
             hash,
             token,
         } => {
+            if !Rhex::is_valid_scope_name(&scope) {
+                write_cbor_frame(&mut send, &BlobStreamReply::err("Invalid scope name")).await?;
+                send.finish()?;
+                let _ = send.stopped().await;
+                return Ok(());
+            }
             let challenge = match authorize_blob_read(
                 &appstate,
                 &scope,
@@ -218,6 +250,12 @@ async fn handle_blob_stream(
             len,
             token,
         } => {
+            if !Rhex::is_valid_scope_name(&scope) {
+                write_cbor_frame(&mut send, &BlobStreamReply::err("Invalid scope name")).await?;
+                send.finish()?;
+                let _ = send.stopped().await;
+                return Ok(());
+            }
             let challenge = match authorize_blob_read(
                 &appstate,
                 &scope,
@@ -281,7 +319,9 @@ async fn handle_blob_stream(
                 if n == 0 {
                     break;
                 }
-                send.write_all(&buf[..n]).await?;
+                tokio::time::timeout(BLOB_IO_TIMEOUT, send.write_all(&buf[..n]))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Blob pull write timed out"))??;
                 to_send -= n as u64;
             }
             send.finish()?;
@@ -294,6 +334,12 @@ async fn handle_blob_stream(
             expected_size,
             auth_rhex,
         } => {
+            if !Rhex::is_valid_scope_name(&scope) {
+                write_cbor_frame(&mut send, &BlobStreamReply::err("Invalid scope name")).await?;
+                send.finish()?;
+                let _ = send.stopped().await;
+                return Ok(());
+            }
             let auth_err: Option<String> = if is_scope_usher(&appstate, &scope, &remote_pk, now_gt).await {
                 None
             } else if let Some(rhex) = &auth_rhex {
@@ -375,14 +421,42 @@ async fn handle_blob_stream(
             let mut hasher = blake3::Hasher::new();
             let mut written: u64 = 0;
             let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
+            if let Some(exp) = expected_size
+                && exp > MAX_BLOB_PUSH_BYTES
+            {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                write_cbor_frame(
+                    &mut send,
+                    &BlobStreamReply::err(format!("Blob exceeds max size ({MAX_BLOB_PUSH_BYTES} B)")),
+                )
+                .await?;
+                send.finish()?;
+                let _ = send.stopped().await;
+                return Ok(());
+            }
             loop {
-                let n = recv.read(&mut buf).await?.unwrap_or(0);
+                let n = tokio::time::timeout(BLOB_IO_TIMEOUT, recv.read(&mut buf))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Blob push read timed out"))??
+                    .unwrap_or(0);
                 if n == 0 {
                     break;
                 }
+                written = written.saturating_add(n as u64);
+                if written > MAX_BLOB_PUSH_BYTES {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&temp_path).await;
+                    write_cbor_frame(
+                        &mut send,
+                        &BlobStreamReply::err(format!("Blob exceeds max size ({MAX_BLOB_PUSH_BYTES} B)")),
+                    )
+                    .await?;
+                    send.finish()?;
+                    let _ = send.stopped().await;
+                    return Ok(());
+                }
                 hasher.update(&buf[..n]);
                 file.write_all(&buf[..n]).await?;
-                written = written.saturating_add(n as u64);
             }
             file.flush().await?;
             drop(file);

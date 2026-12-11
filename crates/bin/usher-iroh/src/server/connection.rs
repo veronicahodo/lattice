@@ -30,23 +30,27 @@ impl ProtocolHandler for RhexHandler {
         log::debug(self.config.verbose, "net", format!("conn {}", log::short_key(&node_id)));
 
         let stream_sem = Arc::new(Semaphore::new(64));
-        let mut appstate = self.appstate.clone();
         while let Ok((mut send_stream, mut recv_stream)) = connection.accept_bi().await {
-            let Ok(_permit) = stream_sem.clone().try_acquire_owned() else {
+            let Ok(permit) = stream_sem.clone().try_acquire_owned() else {
                 log::warn("rpc", format!("stream limit hit for {}", log::short_key(&node_id)));
                 continue;
             };
-            if let Err(e) = process_stream(
-                node_id,
-                &mut send_stream,
-                &mut recv_stream,
-                &mut appstate,
-                &self.config,
-            )
-            .await
-            {
-                log::warn("rpc", format!("stream error: {e}"));
-            }
+            let appstate = self.appstate.clone();
+            let config = Arc::clone(&self.config);
+            tokio::spawn(async move {
+                let _permit = permit;
+                if let Err(e) = process_stream(
+                    node_id,
+                    &mut send_stream,
+                    &mut recv_stream,
+                    &appstate,
+                    &config,
+                )
+                .await
+                {
+                    log::warn("rpc", format!("stream error: {e}"));
+                }
+            });
         }
         Ok(())
     }

@@ -1,12 +1,12 @@
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::{
+use lattice::comms::{
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType},
     submit::{PeerClient, finalize_rhex},
 };
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use scope::rhex::{
+use lattice::scope::rhex::{
     Rhex,
     data::RhexData,
     intent::RhexIntent,
@@ -14,7 +14,7 @@ use scope::rhex::{
         data::RtRecordData,
         request::RtRequestRhex,
         swarm::{
-            ShareAllocation, StorageMedium, SwarmInvitePayload, SwarmJoinClaim, SwarmPeerEntry,
+            SwarmInvitePayload, SwarmJoinClaim, SwarmPeerEntry,
             compute_invite_id, compute_join_proof, format_lattice_uri, parse_lattice_uri,
         },
     },
@@ -97,7 +97,7 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             intent.scope = String::new();
             intent.author = sigil;
             intent.usher = addr;
-            intent.rt = "request:swarm_nodes".to_string();
+            intent.rt = "request:swarm.nodes".to_string();
             let mut rhex = Rhex::build_with(&intent, &None, &vec![], &None);
             sign_author_local(&enc, &mut rhex, false)?;
 
@@ -138,7 +138,7 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             intent.scope = String::new();
             intent.author = sigil;
             intent.usher = addr;
-            intent.rt = "request:swarm_approve".to_string();
+            intent.rt = "request:swarm.approve".to_string();
             intent.data_hash = Some(data.get_data_hash());
             let mut rhex = Rhex::build_with(&intent, &None, &vec![], &Some(data.to_vec()?));
             sign_author_local(&enc, &mut rhex, false)?;
@@ -276,7 +276,7 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             if let Some(raw_alias) = alias.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 let label = raw_alias.trim_start_matches('@').to_ascii_lowercase();
                 let alias_data = RhexData::Binary(
-                    scope::rhex::rt_structs::alias::RtAliasSet {
+                    lattice::scope::rhex::rt_structs::alias::RtAliasSet {
                         label: label.clone(),
                         address: final_hash,
                     }
@@ -325,8 +325,8 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             key: key_b64,
             key_file,
             enclave,
-            medium,
-            percent,
+            medium: _,
+            percent: _,
         } => {
             let parsed = parse_lattice_uri(&uri)?;
             let ticket_scope = parsed.scope.clone();
@@ -350,7 +350,7 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             chk_int.scope = String::new();
             chk_int.author = sigil;
             chk_int.usher = addr;
-            chk_int.rt = "request:swarm_nodes".to_string();
+            chk_int.rt = "request:swarm.nodes".to_string();
             let mut chk_rhex = Rhex::build_with(&chk_int, &None, &vec![], &None);
             sign_author_local(&enc, &mut chk_rhex, false)?;
             if let Ok(chk_resp) = client
@@ -439,12 +439,6 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
                 invite_id_hex: invite.invite_id_hex,
                 invite_secret_b64: URL_SAFE_NO_PAD.encode(invite_secret),
                 proof_hex: hex::encode(compute_join_proof(&invite_secret, &node_id_b64)),
-                medium: if medium == "ram" {
-                    StorageMedium::Ram
-                } else {
-                    StorageMedium::Disk
-                },
-                allocation: ShareAllocation::Percent { percent },
                 claimed_at_ms: now,
             };
             let claim_data = RtRecordData::plain_json(serde_json::to_value(&claim)?).to_rhex_data()?;
@@ -453,7 +447,7 @@ pub async fn run(action: SwarmCommands) -> Result<()> {
             c_intent.scope = invite.swarm_scope.clone();
             c_intent.author = sigil;
             c_intent.usher = addr;
-            c_intent.rt = "record:data".to_string();
+            c_intent.rt = "swarm:claim".to_string();
             c_intent.schema = Some("lattice://schema.swarm.join_claim/@0".to_string());
             c_intent.data_hash = Some(claim_data.get_data_hash());
             let mut c_rhex = Rhex::build_with(&c_intent, &None, &vec![], &Some(claim_data.to_vec()?));

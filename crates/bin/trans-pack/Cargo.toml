@@ -9,13 +9,12 @@ base64 = { workspace = true }
 blake3 = { workspace = true }
 cbor2 = { workspace = true }
 clap = { workspace = true }
-comms = { path = "../../lib/comms" }
 hex = { workspace = true }
 iroh = { workspace = true }
-key = { path = "../../lib/key" }
-lattice = { path = "../../lib/lattice" }
-rhex = { path = "../../lib/rhex" }
+key = { package = "cryptophysics-key", path = "../../lib/key" }
+lattice = { package = "cryptophysics-lattice", path = "../../lib/lattice" }
+rhex = { package = "cryptophysics-rhex", path = "../../lib/rhex" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-transform = { path = "../../lib/transform" }
+transform = { package = "cryptophysics-transform", path = "../../lib/transform" }

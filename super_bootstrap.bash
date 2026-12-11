@@ -2,11 +2,13 @@
 set -euo pipefail
 
 # Super Script (Pure `rhex-craft` + `usher-iroh` + Falcon-512, zero `curl`/`lgateway` required):
-# Usage: ./super_bootstrap.bash [WORK_DIR] [GENESIS_KEY_PATH]
+# Usage: ./super_bootstrap.bash [WORK_DIR] [KEY_1] [KEY_2] [KEY_3] [KEY_4] [KEY_5]
 # 1. Creates a fresh lattice dir ($1, default ./lattice-super)
-# 2. If $2 is provided, moves that generated .key file into ${WORK_DIR}/keys/ as Key 1 (genesis);
-#    otherwise generates Key 1 fresh. Generates Keys 2..5 with `keytool`.
-# 3. Starts `usher-iroh`
+# 2. For slots 1..5: if a pre-generated .key path is given (non-empty and not "-"),
+#    copies/moves it into ${WORK_DIR}/keys/, ensures Falcon-512 via `keytool upgrade`,
+#    and normalizes filenames to lowercase `<sigil>.key` via `keytool view --rename`.
+#    Remaining slots up to 5 are generated fresh with `keytool generate`.
+# 3. Starts `usher-iroh` (configured with SigilID `usher_key` on loopback + `--unsafe-dev-auto-approve`)
 # 4. Uses `rhex-craft build --json --enclave` + `rhex-craft submit --enclave`
 #    to configure root ("") for 5 keys (including `pq_keys` Falcon-512 bindings)
 # 5. Creates sub-scopes: "swarm", "sigil", "schema", "lens" with all 5 keys as ushers & authors
@@ -14,9 +16,10 @@ set -euo pipefail
 # 7. Maps `@readme` -> the MarkRhex `value:set` `Final Hash` via `alias:set`
 
 WORK_DIR="${1:-./lattice-super}"
-GENESIS_KEY_ARG="${2:-}"
-BIN_DIR="${BIN_DIR:-./target/debug}"
+shift || true
+PROVIDED_KEYS=("$@")
 
+BIN_DIR="${BIN_DIR:-./target/debug}"
 KEYTOOL="${BIN_DIR}/keytool"
 USHER_IROH="${BIN_DIR}/usher-iroh"
 RHEX_CRAFT="${BIN_DIR}/rhex-craft"
@@ -27,52 +30,54 @@ echo "=== 1. Preparing 5 Falcon-512 + Iroh keys with keytool ==="
 KEYS=()
 PQ_KEYS=()
 SIGILS=()
+BARE_SIGILS=()
 
-if [[ -n "${GENESIS_KEY_ARG}" ]]; then
-  if [[ ! -f "${GENESIS_KEY_ARG}" ]]; then
-    echo "Genesis key file not found: ${GENESIS_KEY_ARG}" >&2
+parse_key_output() {
+  local OUT="$1"
+  local IDX="$2"
+  local PK PQ_PK SIGIL BARE
+  PK=$(echo "${OUT}" | sed -n 's/.*Iroh EndpointId: BASE64(\([^)]*\)).*/\1/p')
+  PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
+  SIGIL=$(echo "${OUT}" | sed -n 's/.*SigilID: //p' | head -n 1 | tr -d '[:space:]')
+  BARE=$(echo "${SIGIL#💠}" | tr '[:upper:]' '[:lower:]')
+  if [[ -z "${PK}" || -z "${PQ_PK}" || -z "${BARE}" ]]; then
+    echo "Failed to parse Iroh, Falcon-512, or SigilID for Key #${IDX}" >&2
+    echo "${OUT}" >&2
     exit 1
   fi
-  DEST_KEY="${WORK_DIR}/keys/$(basename "${GENESIS_KEY_ARG}")"
-  mv "${GENESIS_KEY_ARG}" "${DEST_KEY}"
-  OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" view "${DEST_KEY}")
-  PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
-  if [[ -z "${PQ_PK}" ]]; then
-    echo "  Upgrading moved genesis key with Falcon-512 keypair..."
-    OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" upgrade "${DEST_KEY}")
+  KEYS+=("${PK}")
+  PQ_KEYS+=("${PQ_PK}")
+  SIGILS+=("${SIGIL}")
+  BARE_SIGILS+=("${BARE}")
+}
+
+for idx in 0 1 2 3 4; do
+  NUM=$((idx + 1))
+  ARG="${PROVIDED_KEYS[$idx]:-}"
+  if [[ -n "${ARG}" && "${ARG}" != "-" ]]; then
+    if [[ ! -f "${ARG}" ]]; then
+      echo "Provided key #${NUM} not found: ${ARG}" >&2
+      exit 1
+    fi
+    DEST_KEY="${WORK_DIR}/keys/$(basename "${ARG}")"
+    cp "${ARG}" "${DEST_KEY}"
+    OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" view "${DEST_KEY}")
     PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
+    if [[ -z "${PQ_PK}" ]]; then
+      echo "  Upgrading key #${NUM} with Falcon-512 keypair..."
+      OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" upgrade "${DEST_KEY}")
+    fi
+    parse_key_output "${OUT}" "${NUM}"
+    echo "  Key ${NUM} (provided): ${SIGILS[$idx]} (${KEYS[$idx]})"
+  else
+    OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" generate --name "node-${NUM}")
+    parse_key_output "${OUT}" "${NUM}"
+    echo "  Key ${NUM} (generated): ${SIGILS[$idx]} (${KEYS[$idx]})"
   fi
-  PK=$(echo "${OUT}" | sed -n 's/.*Iroh EndpointId: BASE64(\([^)]*\)).*/\1/p')
-  SIGIL=$(echo "${OUT}" | sed -n 's/.*SigilID: //p' | head -n 1)
-  if [[ -z "${PK}" || -z "${PQ_PK}" ]]; then
-    echo "Moved genesis key is missing Iroh or Falcon-512 public key: ${DEST_KEY}" >&2
-    echo "${OUT}" >&2
-    exit 1
-  fi
-  KEYS+=("${PK}")
-  PQ_KEYS+=("${PQ_PK}")
-  SIGILS+=("${SIGIL}")
-  echo "  Key 1 (moved): ${SIGIL} (${PK})"
-  START_IDX=2
-else
-  START_IDX=1
-fi
-
-for i in $(seq "${START_IDX}" 5); do
-  OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" generate --name "node-${i}")
-  PK=$(echo "${OUT}" | sed -n 's/.*Iroh EndpointId: BASE64(\([^)]*\)).*/\1/p')
-  PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
-  SIGIL=$(echo "${OUT}" | sed -n 's/.*SigilID: //p' | head -n 1)
-  if [[ -z "${PK}" || -z "${PQ_PK}" ]]; then
-    echo "Failed to parse Iroh or Falcon-512 public key #${i}" >&2
-    echo "${OUT}" >&2
-    exit 1
-  fi
-  KEYS+=("${PK}")
-  PQ_KEYS+=("${PQ_PK}")
-  SIGILS+=("${SIGIL}")
-  echo "  Key ${i}: ${SIGIL} (${PK})"
 done
+
+# Normalize any legacy hex-named key files to lowercase `<sigil>.key`
+"${KEYTOOL}" -e "${WORK_DIR}/keys" view --rename >/dev/null
 
 K1="${KEYS[0]}"
 K2="${KEYS[1]}"
@@ -80,6 +85,7 @@ K3="${KEYS[2]}"
 K4="${KEYS[3]}"
 K5="${KEYS[4]}"
 S1="${SIGILS[0]}"
+S1_BARE="${BARE_SIGILS[0]}"
 PQ1="${PQ_KEYS[0]}"
 PQ2="${PQ_KEYS[1]}"
 PQ3="${PQ_KEYS[2]}"
@@ -87,17 +93,14 @@ PQ4="${PQ_KEYS[3]}"
 PQ5="${PQ_KEYS[4]}"
 
 ALL_KEYS_JSON=$(printf '["%s","%s","%s","%s","%s"]' "${K1}" "${K2}" "${K3}" "${K4}" "${K5}")
-ALL_PQ_KEYS_JSON=$(printf '[["%s","%s"],["%s","%s"],["%s","%s"],["%s","%s"],["%s","%s"]]' \
-  "${K1}" "${PQ1}" "${K2}" "${PQ2}" "${K3}" "${PQ3}" "${K4}" "${PQ4}" "${K5}" "${PQ5}")
 
 cat > "${WORK_DIR}/config.json" <<JSON
 {
   "config": "${WORK_DIR}/config.json",
-  "bind": "0.0.0.0",
-  "port": 1984,
+  "bind": "127.0.0.1",
   "root": "${WORK_DIR}/",
   "enclave": "${WORK_DIR}/keys/",
-  "usher_key": "${K1}",
+  "usher_key": "${S1_BARE}",
   "i_am": "${WORK_DIR}/iam.cbor",
   "scopes": "${WORK_DIR}/scopes/",
   "usher_map": "${WORK_DIR}/ushers.cbor",
@@ -108,8 +111,8 @@ cat > "${WORK_DIR}/config.json" <<JSON
 }
 JSON
 
-echo "=== 2. Starting usher-iroh ==="
-"${USHER_IROH}" -v --enclave "${WORK_DIR}/keys" listen --config "${WORK_DIR}/config.json" --auto-approve \
+echo "=== 2. Starting usher-iroh (${S1_BARE}) ==="
+"${USHER_IROH}" -v --enclave "${WORK_DIR}/keys" listen --config "${WORK_DIR}/config.json" --unsafe-dev-auto-approve \
   > "${WORK_DIR}/usher.log" 2>&1 &
 echo $! > "${WORK_DIR}/usher.pid"
 sleep 2
@@ -219,7 +222,7 @@ craft_and_submit "" "value:set" "${MANIFESTO_JSON}"
 echo "=== 4. Creating sub-scopes: swarm, sigil, schema, lens ==="
 for SUB in swarm sigil schema lens; do
   echo "--- Sub-scope: ${SUB} ---"
-  craft_and_submit "" "scope:request" "{\"scope\":\"${SUB}\",\"token\":\"c3dhcm0\",\"ushers\":${ALL_KEYS_JSON}}"
+  craft_and_submit "" "scope:request" "{\"scope\":\"${SUB}\",\"token\":\"\",\"ushers\":${ALL_KEYS_JSON}}"
 
   craft_and_submit "${SUB}" "policy:set" "{
     \"desc\": \"${SUB} 5-Key Policy\",
@@ -279,4 +282,6 @@ done
 
 echo "=== Super Bootstrap Complete (Falcon-512 + pure rhex-craft)! ==="
 echo "To inspect in browser, launch lgateway:"
-echo "  LGATEWAY_ENCLAVE=${WORK_DIR}/keys LGATEWAY_USHER=${K1} ${BIN_DIR}/lgateway"
+echo "  LGATEWAY_ENCLAVE=${WORK_DIR}/keys LGATEWAY_USHER=${S1_BARE} ${BIN_DIR}/lgateway"
+
+

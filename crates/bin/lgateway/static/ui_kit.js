@@ -148,6 +148,8 @@
       .lg-switch input:checked + .lg-switch-track + .lg-switch-dot { transform: translate(16px, -50%); background: var(--t-text, var(--lg-accent-text)); }
       .lg-tone-disabled .lg-switch-track { background: var(--lg-surface-alt); border-color: var(--lg-disabled); }
       .lg-tone-disabled .lg-switch input:checked + .lg-switch-track { background: var(--lg-disabled); border-color: var(--lg-disabled); }
+      .lg-progress-track { background: var(--lg-surface-hover); border: var(--lg-bw) solid var(--lg-border); border-radius: 999px; overflow: hidden; box-sizing: border-box; }
+      .lg-progress-fill { height: 100%; background: var(--lg-accent); border-radius: 999px; transition: width .2s ease; }
       .lg-sig-branch { border-left: 2px solid var(--sig-color, var(--lg-border)); padding-left: 10px; margin-left: 6px; }
       .lg-dense .lg-input { padding: 4px 8px; font-size: 11px; }
       .lg-dense .lg-tone-box { padding: 6px 8px; }
@@ -215,7 +217,7 @@
       ? `<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase" style="background:var(--t-color);color:var(--t-text)">${tone}</span>`
       : "";
     const src = f?.sourceScope
-      ? `<span class="relative inline-flex items-center group ml-1.5 cursor-help"><span class="px-1 py-0.5 rounded text-[10px] mono leading-none" style="background:var(--lg-surface-hover);border:var(--lg-bw) solid var(--lg-border);color:var(--lg-accent)">↗</span><span class="hidden group-hover:block absolute left-0 bottom-full mb-1 px-2 py-1 rounded text-[10px] mono whitespace-nowrap shadow-xl z-30" style="background:var(--lg-surface);border:var(--lg-bw) solid var(--lg-accent);color:var(--lg-text)">${esc(f.sourceScope)}${f?.bind ? "#" + esc(String(f.bind).replace(/^rhex:\/\/[^#]+#/, "").replace(/^[^:]+::/, "")) : ""}</span></span>`
+      ? `<span class="relative inline-flex items-center group ml-1.5 cursor-help"><span class="px-1 py-0.5 rounded text-[10px] mono leading-none" style="background:var(--lg-surface-hover);border:var(--lg-bw) solid var(--lg-border);color:var(--lg-accent)">↗</span><span class="hidden group-hover:block absolute left-0 bottom-full mb-1 px-2 py-1 rounded text-[10px] mono whitespace-nowrap shadow-xl z-30" style="background:var(--lg-surface);border:var(--lg-bw) solid var(--lg-accent);color:var(--lg-text)">${esc(f.sourceScope)}${f?.bind ? "::" + esc(String(f.bind).replace(/^.*::/, "")) : ""}</span></span>`
       : "";
     const lock = ro && !isDisabled ? `<span class="inline-block w-1.5 h-1.5 rounded-full ml-1.5 opacity-30 align-middle" style="background:var(--lg-muted)" title="Read-only"></span>` : "";
     const iconName = f?.icon || f?.widget?.icon || "";

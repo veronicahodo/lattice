@@ -309,3 +309,22 @@ img,video{max-width:100%;height:auto}
   .lg\:col-span-5{grid-column:span 5 / span 5}
   .lg\:col-span-7{grid-column:span 7 / span 7}
 }
+
+/* Additional grid/span utilities used in scope_browser.js, lens_builder.js, and ui_kit.js */
+.col-span-6{grid-column:span 6 / span 6}
+@media (min-width:640px){
+  .sm\:col-span-2{grid-column:span 2 / span 2}
+}
+@media (min-width:768px){
+  .md\:col-span-3{grid-column:span 3 / span 3}
+  .md\:col-span-6{grid-column:span 6 / span 6}
+}
+@media (min-width:1024px){
+  .lg\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lg\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .lg\:col-span-3{grid-column:span 3 / span 3}
+}
+@media (min-width:1280px){
+  .xl\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .xl\:col-span-4{grid-column:span 4 / span 4}
+}

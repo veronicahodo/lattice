@@ -1,7 +1,7 @@
 use anyhow::Result;
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use scope::rhex::{
+use lattice::scope::rhex::{
     Rhex,
     context::RhexContext,
     data::RhexData,
@@ -29,7 +29,7 @@ pub fn first_key_grant(
 
     intent.prev = Some(prev.clone());
     intent.scope = "".to_string();
-    intent.author = enclave.sigil_for_iroh(master_key).unwrap_or_else(|_| scope::rhex::signature::sigil_bytes_for_pk(master_key.as_bytes()));
+    intent.author = enclave.sigil_for_iroh(master_key).unwrap_or_else(|_| lattice::scope::rhex::signature::sigil_bytes_for_pk(master_key.as_bytes()));
     intent.usher = master_key.clone();
     intent.schema = Some("lattice://schema.key.grant/@0".to_string());
     intent.rt = "key:grant".to_string();

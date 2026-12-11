@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use iroh::PublicKey;
-use scope::{
+use crate::scope::{
     Scope,
     membership::Membership,
     rhex::{
@@ -9,7 +9,7 @@ use scope::{
         rt_structs::policy::{RtPolicySet, Rule},
     },
 };
-use util::verbose_println;
+use crate::util::verbose_println;
 
 use crate::{Lattice, handlers::lattice::verify};
 
@@ -42,10 +42,10 @@ impl Lattice {
         let at = rhex.context.as_ref().map(|c| c.at).unwrap_or(0);
         new_scope.policy_map.push((
             at,
-            scope::rhex::rt_structs::policy::RtPolicySet {
+            crate::scope::rhex::rt_structs::policy::RtPolicySet {
                 desc: "Post-Lattice-Genesis Policy".to_string(),
                 rules: vec![
-                    scope::rhex::rt_structs::policy::Rule {
+                    crate::scope::rhex::rt_structs::policy::Rule {
                         append: vec!["world_line_zero".to_string()],
                         k: 1,
                         o: 1,
@@ -54,7 +54,7 @@ impl Lattice {
                         rt: vec!["policy:set".to_string()],
                         window: 25_000,
                     },
-                    scope::rhex::rt_structs::policy::Rule {
+                    crate::scope::rhex::rt_structs::policy::Rule {
                         append: vec!["world_line_zero".to_string()],
                         k: 1,
                         o: 1,

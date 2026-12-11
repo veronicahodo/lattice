@@ -1,0 +1,21 @@
+{
+  "config": "./falcon/node1/config.json",
+  "bind": "0.0.0.0",
+  "root": "./falcon/node1",
+  "enclave": "./falcon/keys/",
+  "usher_key": "r00t-087s-brmz-pchz.key",
+  "i_am": "./falcon/node1/iam.cbor",
+  "scopes": "./falcon/node1/scopes/",
+  "usher_map": "./falcon/node1/ushers.cbor",
+  "trans_registry": "./falcon/node1/trans.cbor",
+  "trans_store": "./falcon/node1/trans/",
+  "bootstrap": "./falcon/node1/bootstrap/",
+  "auto_approve": false,
+  "storage_share": {
+    "allocation": {
+      "mode": "percent",
+      "percent": 15.0
+    },
+    "medium": "disk"
+  }
+}

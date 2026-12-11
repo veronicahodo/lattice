@@ -1,9 +1,13 @@
-use std::{collections::BTreeMap, path::{Path, PathBuf}, process::Command};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Parser, Subcommand};
-use comms::{
+use lattice::comms::{
     BLOB_PROTOCOL,
     blob::{BlobStreamReply, BlobStreamRequest, read_cbor_frame, write_cbor_frame},
     chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType},
@@ -25,8 +29,13 @@ use transform::{
     package::{TransformPackage, TransformTarget, current_platform_key},
 };
 
+const DEFAULT_WASM_TARGET: &str = "wasm32-unknown-unknown";
+
 #[derive(Parser)]
-#[command(name = "trans-pack", about = "Compile, package, and post C-ABI transforms to the Lattice")]
+#[command(
+    name = "trans-pack",
+    about = "Compile, package, sign, compress, and post Wasm transforms to the Lattice"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -34,29 +43,37 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Compiles a cdylib transform crate and optionally writes a `.trans` TransformPackage.
+    /// Compiles a wasm32-unknown-unknown transform crate and optionally writes a zstd-compressed `.trans` TransformPackage.
     Build {
         #[arg(long, default_value = "./Cargo.toml")]
         manifest_path: PathBuf,
-        #[arg(long)]
-        target: Option<String>,
+        #[arg(long, default_value = DEFAULT_WASM_TARGET)]
+        target: String,
         #[arg(long)]
         lib_name: Option<String>,
         #[arg(long)]
         descriptor: Option<PathBuf>,
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Optional Enclave directory to Falcon-512 sign the TransformPackage
+        #[arg(long)]
+        enclave: Option<String>,
+        /// Optional publisher SigilID in --enclave (defaults to first key)
+        #[arg(long)]
+        signer: Option<String>,
     },
-    /// Compiles (or takes `--lib`) and posts the native library blob + alias to an usher.
+    /// Compiles (or takes `--wasm`), packages, Falcon-512 signs, zstd-compresses, and posts a TransformPackage blob + alias to an usher.
     Post {
         #[arg(long, default_value = "./Cargo.toml")]
         manifest_path: PathBuf,
-        #[arg(long)]
-        target: Option<String>,
+        #[arg(long, default_value = DEFAULT_WASM_TARGET)]
+        target: String,
         #[arg(long)]
         lib_name: Option<String>,
         #[arg(long)]
-        lib: Option<PathBuf>,
+        wasm: Option<PathBuf>,
+        #[arg(long)]
+        descriptor: Option<PathBuf>,
         #[arg(long)]
         scope: String,
         #[arg(long)]
@@ -67,7 +84,56 @@ enum Cmd {
         enclave: String,
         #[arg(long)]
         author: Option<String>,
+        #[arg(long)]
+        signer: Option<String>,
     },
+}
+
+fn build_descriptor(
+    descriptor_path: Option<PathBuf>,
+    wasm_path: &Path,
+    hash: [u8; 32],
+) -> Result<TransformDescriptor> {
+    if let Some(d_path) = descriptor_path {
+        let raw = std::fs::read_to_string(&d_path)?;
+        let mut d: DescriptorJson = serde_json::from_str(&raw)?;
+        d.hash = Some(hash);
+        d.into_descriptor()
+    } else {
+        Ok(TransformDescriptor {
+            name: wasm_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("transform")
+                .to_string(),
+            src: String::new(),
+            version: "0.1.0".to_string(),
+            action: DescriptorAction::Validate,
+            trigger: ("*".to_string(), "*".to_string()),
+            input: vec![],
+            output: vec![],
+            hash,
+        })
+    }
+}
+
+fn sign_package(
+    pkg: &mut TransformPackage,
+    enclave: &Enclave,
+    signer: Option<&str>,
+) -> Result<[u8; 10]> {
+    let pub_sigil = if let Some(s) = signer {
+        key::Key::parse_sigil_10(s)
+            .ok_or_else(|| anyhow::anyhow!("Invalid --signer SigilID: {s}"))?
+    } else {
+        enclave
+            .sigil_ids
+            .first()
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("No sigil keys in enclave"))?
+    };
+    pkg.sign_with_enclave(enclave, &pub_sigil)?;
+    Ok(pub_sigil)
 }
 
 #[tokio::main]
@@ -80,57 +146,55 @@ async fn main() -> Result<()> {
             lib_name,
             descriptor,
             out,
+            enclave: enclave_dir,
+            signer,
         } => {
-            let (lib_path, bin, hash) =
-                compile_cdylib(&manifest_path, target.as_deref(), lib_name.as_deref())?;
-            println!("Built: {}", lib_path.display());
-            println!("Platform: {}", current_platform_key());
+            let (wasm_path, bin, hash) =
+                compile_wasm(&manifest_path, &target, lib_name.as_deref())?;
+            println!("Built:    {}", wasm_path.display());
+            println!("Target:   {}", current_platform_key());
             println!("BLAKE3:   {}", hex::encode(hash));
 
             if let Some(out_path) = out {
-                let desc = if let Some(d_path) = descriptor {
-                    let raw = std::fs::read_to_string(&d_path)?;
-                    let mut d: DescriptorJson = serde_json::from_str(&raw)?;
-                    d.hash = Some(hash);
-                    d.into_descriptor()?
-                } else {
-                    TransformDescriptor {
-                        name: lib_path
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("transform")
-                            .to_string(),
-                        src: String::new(),
-                        version: "0.1.0".to_string(),
-                        action: DescriptorAction::Validate,
-                        trigger: ("*".to_string(), "*".to_string()),
-                        input: vec![],
-                        output: vec![],
-                        hash,
-                    }
-                };
-                let pkg = TransformPackage::new(desc, bin);
-                std::fs::write(&out_path, pkg.to_vec()?)?;
-                println!("Wrote TransformPackage -> {}", out_path.display());
+                let desc = build_descriptor(descriptor, &wasm_path, hash)?;
+                let mut pkg = TransformPackage::new(desc, bin);
+                if let Some(enc_dir) = enclave_dir {
+                    let mut enc = Enclave::new(Some(&enc_dir));
+                    enc.populate()?;
+                    let pub_sigil = sign_package(&mut pkg, &enc, signer.as_deref())?;
+                    println!(
+                        "Signed:   💠{}",
+                        key::Key::format_sigil_10(&pub_sigil).to_lowercase()
+                    );
+                }
+                let pkg_bytes = pkg.to_vec()?;
+                std::fs::write(&out_path, &pkg_bytes)?;
+                println!(
+                    "Wrote TransformPackage ({} B zstd) -> {}",
+                    pkg_bytes.len(),
+                    out_path.display()
+                );
             }
         }
         Cmd::Post {
             manifest_path,
             target,
             lib_name,
-            lib,
+            wasm,
+            descriptor,
             scope,
             alias,
             usher,
             enclave: enclave_dir,
             author,
+            signer,
         } => {
-            let (lib_path, bin, bin_hash) = if let Some(p) = lib {
+            let (wasm_path, bin, bin_hash) = if let Some(p) = wasm {
                 let bytes = std::fs::read(&p)?;
                 let h: [u8; 32] = blake3::hash(&bytes).into();
                 (p, bytes, h)
             } else {
-                compile_cdylib(&manifest_path, target.as_deref(), lib_name.as_deref())?
+                compile_wasm(&manifest_path, &target, lib_name.as_deref())?
             };
 
             let usher_pk = decode_pk(&usher)?;
@@ -147,23 +211,44 @@ async fn main() -> Result<()> {
                 PublicKey::from_bytes(&first)?
             };
 
+            let desc = build_descriptor(descriptor, &wasm_path, bin_hash)?;
+            let mut pkg = TransformPackage::new(desc, bin);
+            let pub_sigil = sign_package(&mut pkg, &enclave, signer.as_deref())?;
+            let pkg_bytes = pkg.to_vec()?;
+
             let client = PeerClient::bind_default().await?;
-            let blob_hash = push_blob(&client, &enclave, author_pk, usher_pk, &scope, &bin).await?;
-            println!("Uploaded blob {} ({} B)", hex::encode(blob_hash), bin.len());
+            let blob_hash =
+                push_blob(&client, &enclave, author_pk, usher_pk, &scope, &pkg_bytes).await?;
+            println!(
+                "Uploaded TransformPackage blob {} ({} B zstd)",
+                hex::encode(blob_hash),
+                pkg_bytes.len()
+            );
 
             let head = query_head(&client, &enclave, author_pk, usher_pk, &scope).await?;
             let blob_ref = RhexData::BlobRef {
                 hash: blob_hash,
-                size: bin.len() as u64,
-                mime: "application/octet-stream".to_string(),
+                size: pkg_bytes.len() as u64,
+                mime: "application/vnd.lattice.transform+zstd".to_string(),
             };
-            let blob_curr =
-                append_record(&client, &enclave, author_pk, usher_pk, &scope, head, "record:data", blob_ref)
-                    .await?;
-            println!("Appended BlobRef record {}", URL_SAFE_NO_PAD.encode(blob_curr));
+            let blob_curr = append_record(
+                &client,
+                &enclave,
+                author_pk,
+                usher_pk,
+                &scope,
+                head,
+                "record:data",
+                blob_ref,
+            )
+            .await?;
+            println!(
+                "Appended BlobRef record {}",
+                URL_SAFE_NO_PAD.encode(blob_curr)
+            );
 
             let alias_name = alias.unwrap_or_else(|| {
-                let stem = lib_path
+                let stem = wasm_path
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("transform");
@@ -196,11 +281,12 @@ async fn main() -> Result<()> {
                 },
             );
             println!("Aliased:  {uri}");
-            println!("BLAKE3:   {}", hex::encode(bin_hash));
             println!(
-                "Target:   {}",
-                serde_json::to_string_pretty(&targets)?
+                "Signer:   💠{}",
+                key::Key::format_sigil_10(&pub_sigil).to_lowercase()
             );
+            println!("BLAKE3:   {}", hex::encode(bin_hash));
+            println!("Target:   {}", serde_json::to_string_pretty(&targets)?);
         }
     }
     Ok(())
@@ -247,22 +333,21 @@ impl DescriptorJson {
     }
 }
 
-fn compile_cdylib(
+fn compile_wasm(
     manifest_path: &Path,
-    target: Option<&str>,
+    target: &str,
     lib_name: Option<&str>,
 ) -> Result<(PathBuf, Vec<u8>, [u8; 32])> {
     let mut cmd = Command::new("cargo");
     cmd.arg("build")
         .arg("--release")
         .arg("--manifest-path")
-        .arg(manifest_path);
-    if let Some(t) = target {
-        cmd.arg("--target").arg(t);
-    }
+        .arg(manifest_path)
+        .arg("--target")
+        .arg(target);
     let status = cmd.status().context("Failed to spawn cargo build")?;
     if !status.success() {
-        bail!("cargo build --release failed");
+        bail!("cargo build --release --target {target} failed");
     }
 
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
@@ -280,21 +365,16 @@ fn compile_cdylib(
             .ok_or_else(|| anyhow::anyhow!("Could not infer crate name from Cargo.toml"))?
     };
 
-    let filename = format!(
-        "{}{}.{}",
-        std::env::consts::DLL_PREFIX,
-        pkg_name,
-        std::env::consts::DLL_EXTENSION
-    );
-    let target_dir = manifest_dir.join("target");
-    let lib_path = match target {
-        Some(t) => target_dir.join(t).join("release").join(&filename),
-        None => target_dir.join("release").join(&filename),
-    };
-    let bytes = std::fs::read(&lib_path)
-        .with_context(|| format!("Compiled cdylib not found at {}", lib_path.display()))?;
+    let filename = format!("{pkg_name}.wasm");
+    let wasm_path = manifest_dir
+        .join("target")
+        .join(target)
+        .join("release")
+        .join(&filename);
+    let bytes = std::fs::read(&wasm_path)
+        .with_context(|| format!("Compiled Wasm module not found at {}", wasm_path.display()))?;
     let hash: [u8; 32] = blake3::hash(&bytes).into();
-    Ok((lib_path, bytes, hash))
+    Ok((wasm_path, bytes, hash))
 }
 
 fn decode_pk(b64: &str) -> Result<PublicKey> {
@@ -342,7 +422,7 @@ async fn push_blob(
         &mut send,
         &BlobStreamRequest::Push {
             scope: scope.to_string(),
-            mime: Some("application/octet-stream".to_string()),
+            mime: Some("application/vnd.lattice.transform+zstd".to_string()),
             expected_size: Some(bytes.len() as u64),
             auth_rhex: Some(auth_rhex),
         },
@@ -385,7 +465,9 @@ async fn query_head(
             request: ChatterRequestType::Submit(req_rhex),
         }])
         .await?;
-    let first = resp.first().ok_or_else(|| anyhow::anyhow!("Empty query:head response"))?;
+    let first = resp
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("Empty query:head response"))?;
     if let ChatterResponseType::Accepted(_) = &first.response
         && let Some(r) = first.payload.first()
         && let RhexData::Binary(b) = cbor2::from_slice::<RhexData>(&r.data)?
@@ -429,7 +511,11 @@ async fn append_record(
             },
         }])
         .await?;
-    match &u_resp.first().ok_or_else(|| anyhow::anyhow!("Empty UsherSign"))?.response {
+    match &u_resp
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("Empty UsherSign"))?
+        .response
+    {
         ChatterResponseType::UsherSignResponse { context, sig, .. } => {
             rhex.context = Some(context.clone());
             rhex.sigs.push(sig.clone());
@@ -449,7 +535,11 @@ async fn append_record(
             },
         }])
         .await?;
-    match &q_resp.first().ok_or_else(|| anyhow::anyhow!("Empty QuorumSign"))?.response {
+    match &q_resp
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("Empty QuorumSign"))?
+        .response
+    {
         ChatterResponseType::QuorumSignResponse { sig, .. } => {
             rhex.sigs.push(sig.clone());
         }
@@ -465,7 +555,11 @@ async fn append_record(
             request: ChatterRequestType::Submit(rhex),
         }])
         .await?;
-    match &s_resp.first().ok_or_else(|| anyhow::anyhow!("Empty Submit"))?.response {
+    match &s_resp
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("Empty Submit"))?
+        .response
+    {
         ChatterResponseType::Appended { final_hash, .. } => Ok(*final_hash),
         other => bail!("Submit failed: {other:?}"),
     }

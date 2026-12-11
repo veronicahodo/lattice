@@ -8,9 +8,11 @@
     scope: "swarm",
     scopeExists: false,
     canAppend: false,
+    hasSwarmInit: false,
     statusMessage: "",
     nodes: [],
     records: [],
+    selectedNodeId: null,
     initialized: false,
   };
 
@@ -33,34 +35,64 @@
   function activeKeyInfo() {
     const Shell = global.LGateway?.Shell;
     const keys = Shell?.state?.keys || [];
-    const pubkey = Shell?.state?.activeAuthorKey || Shell?.state?.browsingKey || keys[0]?.pubkey || "";
-    const found = keys.find((k) => k.pubkey === pubkey);
+    const pubkey = Shell?.state?.browsingKey || Shell?.state?.activeAuthorKey || keys[0]?.pubkey || "";
+    const found = keys.find((k) => k.pubkey === pubkey) || keys[0];
     return {
-      pubkey,
+      pubkey: found?.pubkey || pubkey,
       sigil: found?.sigil || "",
     };
+  }
+
+  function extractWebFields(item) {
+    const out = {};
+    if (item?.data_view?.json && typeof item.data_view.json === "object") {
+      Object.assign(out, item.data_view.json);
+    } else if (item?.data?.value?.Json && typeof item.data.value.Json === "object") {
+      Object.assign(out, item.data.value.Json);
+    }
+    const walk = (nodes) => {
+      if (!Array.isArray(nodes)) return;
+      for (const n of nodes) {
+        if (!n || typeof n !== "object") continue;
+        const fv = n.default_value !== undefined ? n.default_value : n.value;
+        if (n.bind && fv !== undefined) out[n.bind] = fv;
+        if (n.name && fv !== undefined && out[n.name] === undefined) out[n.name] = fv;
+        if (Array.isArray(n.entries)) walk(n.entries);
+      }
+    };
+    walk(item?.display);
+    return out;
   }
 
   function computeCanAppendRecordData(items, keyInfo) {
     const groups = new Set();
     let latestPolicy = null;
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const myPub = norm(keyInfo.pubkey);
+    const mySig = norm(keyInfo.sigil);
+    const matchesKey = (ks) =>
+      ks.some((k) => {
+        const nk = norm(typeof k === "string" ? k : (k?.sigil || k?.key || ""));
+        return (myPub && nk === myPub) || (mySig && nk === mySig);
+      });
+
     for (const item of items) {
       const rt = item.intent?.rt || "";
-      const val = item.data?.value?.Json || item.data?.value || item.data || {};
+      const val = extractWebFields(item);
       if (rt === "lattice:genesis") {
-        const gk = val.genesis_key;
-        if (gk && gk === keyInfo.pubkey) groups.add("world_line_zero");
+        const gk = norm(val.genesis_key);
+        if (gk && (gk === myPub || gk === mySig)) groups.add("world_line_zero");
       } else if (rt === "scope:genesis") {
-        const aSigil = item.intent?.author_sigil || item.intent?.author || "";
-        if (keyInfo.sigil && aSigil === keyInfo.sigil) groups.add("creator");
+        const aSigil = norm(item.intent?.author_sigil || item.intent?.author || "");
+        if (mySig && aSigil === mySig) groups.add("creator");
       } else if (rt === "key:grant") {
         const ks = Array.isArray(val.keys) ? val.keys : [];
-        if (ks.includes(keyInfo.pubkey) || (keyInfo.sigil && ks.includes(keyInfo.sigil))) {
+        if (matchesKey(ks)) {
           for (const g of val.groups || []) groups.add(g);
         }
       } else if (rt === "key:revoke") {
         const ks = Array.isArray(val.keys) ? val.keys : [];
-        if (ks.includes(keyInfo.pubkey) || (keyInfo.sigil && ks.includes(keyInfo.sigil))) {
+        if (matchesKey(ks)) {
           for (const g of val.groups || []) groups.delete(g);
         }
       } else if (rt === "policy:set") {
@@ -72,7 +104,7 @@
     }
     for (const rule of latestPolicy.rules) {
       const rts = Array.isArray(rule.rt) ? rule.rt : [];
-      const matchesRt = rts.some((pat) => pat === "record:data" || pat === "record:*" || pat === "*");
+      const matchesRt = rts.some((pat) => pat === "record:data" || pat === "swarm:init" || pat === "record:*" || pat === "*");
       if (!matchesRt) continue;
       const app = Array.isArray(rule.append) ? rule.append : [];
       if (app.includes("*") || app.some((g) => groups.has(g))) {
@@ -103,44 +135,54 @@
       </div>`;
       return;
     }
+    const claimBtnHtml = !swarmState.hasSwarmInit
+      ? `<button id="swarmClaimBtn" type="button" class="lg-btn lg-btn-primary px-2.5 py-1 text-[11px]" title="Drop a swarm:init record to claim this scope as a swarm">Claim Swarm</button>`
+      : "";
     if (!swarmState.canAppend) {
       el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-warn)">
         <span style="color:var(--lg-warn)" class="font-semibold">Scope <span class="mono">${esc(scLabel)}</span> is read-only for active key</span>
-        <span class="lg-muted">${esc(swarmState.statusMessage)}</span>
+        <div class="flex items-center gap-2">
+          <span class="lg-muted">${esc(swarmState.statusMessage)}</span>
+          ${claimBtnHtml}
+        </div>
       </div>`;
+      document.getElementById("swarmClaimBtn")?.addEventListener("click", claimSwarm);
       return;
     }
     el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-accent)">
-      <span class="lg-accent-text font-semibold">✓ Scope <span class="mono">${esc(scLabel)}</span> ready · Append allowed</span>
-      <span class="lg-muted mono">${esc(swarmState.statusMessage)}</span>
+      <span class="lg-accent-text font-semibold">✓ Scope <span class="mono">${esc(scLabel)}</span> ready · Append allowed${swarmState.hasSwarmInit ? "" : " (unclaimed)"}</span>
+      <div class="flex items-center gap-2">
+        <span class="lg-muted mono">${esc(swarmState.statusMessage)}</span>
+        ${claimBtnHtml}
+      </div>
     </div>`;
+    document.getElementById("swarmClaimBtn")?.addEventListener("click", claimSwarm);
   }
 
   function renderSwarmSummary(container) {
     if (!container) return;
     const totalNodes = swarmState.nodes.length;
-    const approvedNodes = swarmState.nodes.filter((n) => n.approved).length;
+    const onlineNodes = swarmState.nodes.filter((n) => n.status?.probeState === "online").length;
+    const pendingNodes = swarmState.nodes.filter((n) => n.status?.probeState === "pending").length;
     const totalQuota = swarmState.nodes.reduce((acc, n) => acc + Number(n.status?.shared_quota_bytes || 0), 0);
     const totalUsed = swarmState.nodes.reduce((acc, n) => acc + Number(n.status?.used_bytes || 0), 0);
-    const encCount = swarmState.records.filter((r) => r.encrypted).length;
+    const totalAvail = Math.max(0, totalQuota - totalUsed);
+    const poolPct = totalQuota > 0 ? Math.min(100, Math.round((totalUsed / totalQuota) * 100)) : 0;
 
     container.innerHTML = `
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <div class="lg-surface-alt p-3 space-y-1">
-          <div class="text-[11px] lg-muted">Swarm Nodes (Approved)</div>
-          <div class="text-sm font-semibold mono lg-accent-text">${approvedNodes} / ${totalNodes}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-stretch">
+        <div class="lg-surface-alt p-3.5 space-y-1 flex flex-col justify-center">
+          <div class="text-[11px] lg-muted">Swarm Nodes (${pendingNodes > 0 ? `${pendingNodes} waiting` : "Live / Pool"})</div>
+          <div class="text-lg font-semibold mono lg-accent-text">${onlineNodes} / ${totalNodes}</div>
         </div>
-        <div class="lg-surface-alt p-3 space-y-1">
-          <div class="text-[11px] lg-muted">Shared Pool Quota</div>
-          <div class="text-sm font-semibold mono">${fmtBytes(totalQuota)}</div>
-        </div>
-        <div class="lg-surface-alt p-3 space-y-1">
-          <div class="text-[11px] lg-muted">Pool Used</div>
-          <div class="text-sm font-semibold mono">${fmtBytes(totalUsed)}</div>
-        </div>
-        <div class="lg-surface-alt p-3 space-y-1">
-          <div class="text-[11px] lg-muted">Swarm Records</div>
-          <div class="text-sm font-semibold mono">${swarmState.records.length} (${encCount} encrypted)</div>
+        <div class="lg-surface-alt p-3.5 space-y-2 sm:col-span-3 flex flex-col justify-center">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs mono">
+            <span class="font-semibold">Shared Swarm Pool</span>
+            <span class="lg-muted">${fmtBytes(totalUsed)} used · ${fmtBytes(totalAvail)} free · ${fmtBytes(totalQuota)} total (${poolPct}%)</span>
+          </div>
+          <div class="h-3 w-full lg-progress-track">
+            <div class="lg-progress-fill" style="width:${poolPct}%"></div>
+          </div>
         </div>
       </div>
     `;
@@ -149,12 +191,15 @@
   function renderNodesList(container) {
     if (!container) return;
     if (!swarmState.nodes.length) {
-      container.innerHTML = '<div class="lg-surface-alt p-4 text-xs lg-muted">No swarm nodes discovered yet. Start <span class="mono">usher-iroh</span> and click <strong>Inspect Scope</strong>.</div>';
+      container.innerHTML = '<div class="lg-surface-alt p-4 text-xs lg-muted">No swarm nodes discovered yet. Start <span class="mono">usher-iroh</span> or click <strong>Claim Swarm</strong> above.</div>';
       return;
     }
+    const defaultUsher = global.LGateway?.Shell?.state?.activeUsherKey || global.LGateway?.Shell?.state?.defaultUsher || "";
     container.innerHTML = swarmState.nodes
       .map((entry) => {
         const st = entry.status || {};
+        const isSelf = Boolean(defaultUsher && st.node_id === defaultUsher);
+        const isSelected = Boolean(st.node_id && swarmState.selectedNodeId === st.node_id);
         const mediumLabel = st.diskless ? "RAM (Diskless)" : "Disk";
         const allocLabel =
           st.allocation?.mode === "fixed_bytes"
@@ -163,32 +208,95 @@
         const badge = entry.approved
           ? '<span class="lg-pill" style="border-color:var(--lg-accent);color:var(--lg-accent)">In Fold</span>'
           : '<span class="lg-pill" style="border-color:var(--lg-warn);color:var(--lg-warn)">Pending Approval</span>';
+        const probeBadge =
+          st.probeState === "pending"
+            ? '<span class="lg-pill animate-pulse" style="border-color:var(--lg-warn);color:var(--lg-warn)">Waiting for response…</span>'
+            : st.probeState === "online"
+              ? '<span class="lg-pill" style="border-color:var(--lg-accent);color:var(--lg-accent)">Online</span>'
+              : st.probeState === "offline"
+                ? '<span class="lg-pill" style="border-color:#ef4444;color:#ef4444">Offline</span>'
+                : "";
         const approveBtn = entry.approved
           ? ""
           : `<button type="button" data-approve-node="${esc(st.node_id)}" class="lg-btn lg-btn-primary px-2.5 py-1 text-[11px]">Approve &amp; Add</button>`;
 
+        const usedBytes = Number(st.used_bytes || 0);
+        const quotaBytes = Number(st.shared_quota_bytes || 0);
+        const availBytes = Math.max(0, quotaBytes - usedBytes);
+        const usedPct = quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100)) : 0;
+
         return `
-          <div class="lg-surface-alt p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div class="space-y-0.5 min-w-0">
-              <div class="flex items-center gap-2 mono">
-                <span class="font-semibold lg-accent-text">${esc(st.sigil || "node")}</span>
-                <span class="lg-pill">${esc(st.role || "node")}</span>
-                ${badge}
+          <div data-select-node="${esc(st.node_id)}" class="lg-surface-alt p-3 space-y-2.5 text-xs cursor-pointer transition-colors hover:bg-white/5" ${isSelected ? 'style="border:1px solid var(--lg-accent)"' : ""}>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-0.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mono">
+                  <span class="font-semibold lg-accent-text">${esc(st.sigil || "node")}</span>
+                  <span class="lg-pill">${esc(st.role || "node")}</span>
+                  ${isSelf ? '<span class="lg-pill">Seed / Local</span>' : ""}
+                  ${badge}
+                  ${probeBadge}
+                </div>
+                <div class="text-[11px] lg-muted mono truncate">${esc(st.node_id || "")}</div>
+                ${Array.isArray(st.scopes) && st.scopes.length
+                  ? `<div class="flex flex-wrap gap-1 pt-1">${st.scopes
+                      .map((s) => `<span class="lg-pill text-[10px] mono">${esc(s.scope || "-root-")} (${esc(s.role)})</span>`)
+                      .join("")}</div>`
+                  : ""}
               </div>
-              <div class="text-[11px] lg-muted mono truncate">${esc(st.node_id || "")}</div>
+              <div class="flex flex-wrap items-center gap-4 mono text-[11px]">
+                <span>${mediumLabel} · ${allocLabel}</span>
+                <div class="w-40 space-y-1">
+                  <div class="flex items-center justify-between text-[10px] lg-muted">
+                    <span>${fmtBytes(usedBytes)} used</span>
+                    <span>${quotaBytes > 0 ? `${fmtBytes(availBytes)} free` : "quota n/a"}</span>
+                  </div>
+                  <div class="h-2 w-full lg-progress-track">
+                    <div class="lg-progress-fill" style="width:${usedPct}%"></div>
+                  </div>
+                </div>
+                ${approveBtn}
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-3 mono text-[11px]">
-              <span>${mediumLabel} · ${allocLabel}</span>
-              <span>${fmtBytes(st.used_bytes)} / ${fmtBytes(st.shared_quota_bytes)}</span>
-              ${approveBtn}
-            </div>
+            ${isSelected ? `
+              <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10" data-node-drawer>
+                <span class="text-[11px] lg-muted mono">Node commands for ${esc(st.sigil || st.node_id)}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" data-ping-node="${esc(st.node_id)}" class="lg-btn lg-btn-secondary px-2.5 py-1 text-[11px]">Ping Status</button>
+                  <button type="button" data-copy-node="${esc(st.node_id)}" class="lg-btn lg-btn-secondary px-2.5 py-1 text-[11px]">Copy Node ID</button>
+                  <button type="button" data-kick-node="${esc(st.node_id)}" class="lg-btn lg-btn-secondary px-2.5 py-1 text-[11px]" style="border-color:#ef4444;color:#ef4444" ${isSelf ? 'disabled title="Cannot kick seed/local node"' : ""}>Kick from Swarm</button>
+                </div>
+              </div>
+            ` : ""}
           </div>
         `;
       })
       .join("");
 
+    container.querySelectorAll("[data-select-node]").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("button, input, select, a")) return;
+        const nid = card.dataset.selectNode;
+        swarmState.selectedNodeId = swarmState.selectedNodeId === nid ? null : nid;
+        renderNodesList(container);
+      });
+    });
     container.querySelectorAll("[data-approve-node]").forEach((btn) => {
-      btn.addEventListener("click", () => approveNode(btn.dataset.approveNode));
+      btn.addEventListener("click", (e) => { e.stopPropagation(); approveNode(btn.dataset.approveNode); });
+    });
+    container.querySelectorAll("[data-ping-node]").forEach((btn) => {
+      btn.addEventListener("click", (e) => { e.stopPropagation(); pingSingleNode(btn.dataset.pingNode); });
+    });
+    container.querySelectorAll("[data-copy-node]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copyNode);
+          global.LGateway?.Shell?.showToast?.("Copied Node ID", "success");
+        } catch (_) {}
+      });
+    });
+    container.querySelectorAll("[data-kick-node]").forEach((btn) => {
+      btn.addEventListener("click", (e) => { e.stopPropagation(); kickNode(btn.dataset.kickNode); });
     });
   }
 
@@ -207,32 +315,208 @@
         const badge = rec.encrypted
           ? rec.decrypted
             ? '<span class="lg-pill" style="border-color:var(--lg-accent);color:var(--lg-accent)">Encrypted · Unlocked</span>'
-            : '<span class="lg-pill" style="border-color:var(--lg-warn);color:var(--lg-warn)">One-Time Encrypted</span>'
+            : '<span class="lg-pill" style="border-color:var(--lg-warn);color:var(--lg-warn)">Encrypted</span>'
           : rec.isClaim
-            ? '<span class="lg-pill" style="border-color:var(--lg-accent);color:var(--lg-accent)">Join Claim</span>'
+            ? '<span class="lg-pill" style="border-color:var(--lg-accent);color:var(--lg-accent)">Swarm Claim</span>'
             : '<span class="lg-pill">Plaintext</span>';
         return `
-          <div class="lg-surface-alt p-3 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-2 mono">
+          <div class="lg-surface-alt rounded overflow-hidden" data-swarm-rec>
+            <button type="button" data-swarm-rec-toggle class="w-full px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-left hover:bg-white/5 transition-colors">
+              <div class="flex items-center gap-2 mono min-w-0">
                 <span class="font-semibold lg-accent-text">#${idx + 1} ${esc(rec.rt)}</span>
-                <span class="lg-muted">${esc(rec.author)}</span>
+                <span class="lg-muted truncate">${esc(rec.author)}</span>
               </div>
-              ${badge}
-            </div>
-            <pre class="text-[11px] mono overflow-x-auto p-2 rounded" style="background:var(--lg-bg)">${esc(JSON.stringify(rec.payload ?? {}, null, 2))}</pre>
+              <div class="flex items-center gap-2 shrink-0">
+                ${badge}
+                <span class="text-[10px] lg-muted mono" data-swarm-rec-caret>▸</span>
+              </div>
+            </button>
+            <pre class="hidden text-[11px] mono overflow-x-auto p-2.5 border-t border-white/10" style="background:var(--lg-bg)" data-swarm-rec-body>${esc(JSON.stringify(rec.payload ?? {}, null, 2))}</pre>
           </div>
         `;
       })
       .join("");
+
+    container.querySelectorAll("[data-swarm-rec-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const card = btn.closest("[data-swarm-rec]");
+        const body = card?.querySelector("[data-swarm-rec-body]");
+        const caret = btn.querySelector("[data-swarm-rec-caret]");
+        if (!body) return;
+        const hidden = body.classList.toggle("hidden");
+        if (caret) caret.textContent = hidden ? "▸" : "▾";
+      });
+    });
+  }
+
+  async function probeNodeStatus(entry, keyInfo, scopeName) {
+    const nid = entry?.status?.node_id;
+    if (!nid || nid.length < 32) {
+      entry.status.probeState = "offline";
+      entry.status.online = false;
+      return;
+    }
+    entry.status.probeState = "pending";
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const resp = await fetch("/append", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          input: {
+            prev: "",
+            scope: scopeName,
+            author: keyInfo.sigil || keyInfo.pubkey || "",
+            usher: nid,
+            schema: "",
+            rt: "swarm:node.status",
+            data_hash: "",
+          },
+          request_type: 0,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const liveResp = await resp.json();
+      const live = liveResp?.payload?.[0]?.data_view?.json || {};
+      if (!live.sigil && !live.node_id) throw new Error("offline");
+      entry.status = {
+        ...entry.status,
+        sigil: live.sigil || entry.status.sigil,
+        diskless: Boolean(live.diskless),
+        allocation: live.allocation || entry.status.allocation,
+        used_bytes: Number(live.used_bytes || 0),
+        shared_quota_bytes: Number(live.shared_quota_bytes || 0),
+        scopes: Array.isArray(live.scopes) ? live.scopes : [],
+        online: true,
+        probeState: "online",
+      };
+    } catch (_) {
+      entry.status.online = false;
+      entry.status.probeState = "offline";
+    } finally {
+      clearTimeout(timer);
+      renderSwarmSummary(document.getElementById("swarmSummaryCards"));
+      renderNodesList(document.getElementById("swarmNodesList"));
+    }
+  }
+
+  async function pingSingleNode(nodeId) {
+    const entry = swarmState.nodes.find((n) => n.status?.node_id === nodeId);
+    if (!entry) return;
+    entry.status.probeState = "pending";
+    renderSwarmSummary(document.getElementById("swarmSummaryCards"));
+    renderNodesList(document.getElementById("swarmNodesList"));
+    await probeNodeStatus(entry, activeKeyInfo(), swarmState.scope || "swarm");
+  }
+
+  async function kickNode(nodeId) {
+    const Shell = global.LGateway.Shell;
+    const keyInfo = activeKeyInfo();
+    const scopeName = swarmState.scope || "swarm";
+    const usherEp = Shell.state.activeUsherKey || Shell.state.defaultUsher || "";
+    const entry = swarmState.nodes.find((n) => n.status?.node_id === nodeId);
+    const label = entry?.status?.sigil || nodeId;
+    try {
+      const res = await Shell.apiPost("/append", {
+        input: {
+          prev: "",
+          scope: scopeName,
+          author: keyInfo.sigil || keyInfo.pubkey || "",
+          usher: usherEp,
+          schema: "lattice://schema.swarm.remove/@0",
+          rt: "swarm:remove",
+          data_hash: "",
+        },
+        data_json: {
+          kind: "swarm:remove",
+          node_id: nodeId,
+          sigil: label,
+          kicked_by: keyInfo.sigil || keyInfo.pubkey || "",
+          kicked_at_ms: Date.now(),
+        },
+      });
+      if (res.status !== 0) {
+        Shell.showToast(`Kick rejected (status=${res.status})`, "error");
+        return;
+      }
+      // Best-effort immediate in-memory kick on seed usher
+      try {
+        await Shell.apiPost("/append", {
+          input: {
+            prev: "",
+            scope: "",
+            author: keyInfo.sigil || keyInfo.pubkey || "",
+            usher: usherEp,
+            schema: "",
+            rt: "request:swarm.kick",
+            data_hash: "",
+          },
+          data_json: { node_id: nodeId },
+        });
+      } catch (_) {}
+      swarmState.selectedNodeId = null;
+      Shell.showToast(`Kicked ${label} from swarm`, "success");
+      await refreshAll();
+    } catch (err) {
+      Shell.showToast(`Kick failed: ${err.message}`, "error");
+    }
+  }
+
+  async function claimSwarm() {
+    const Shell = global.LGateway.Shell;
+    const keyInfo = activeKeyInfo();
+    const scopeName = swarmState.scope;
+    const usherEp = Shell.state.activeUsherKey || Shell.state.defaultUsher || "";
+    if (!usherEp) {
+      Shell.showToast("No default usher configured.", "error");
+      return;
+    }
+    try {
+      const res = await Shell.apiPost("/append", {
+        input: {
+          prev: "",
+          scope: scopeName,
+          author: keyInfo.sigil || keyInfo.pubkey || "",
+          usher: usherEp,
+          schema: "lattice://schema.swarm.init/@0",
+          rt: "swarm:init",
+          data_hash: "",
+        },
+        data_json: {
+          kind: "swarm:init",
+          swarm_scope: scopeName,
+          node_id: usherEp,
+          sigil: keyInfo.sigil || usherEp,
+          creator_sigil: keyInfo.sigil || "",
+          role: "usher",
+          created_at_ms: Date.now(),
+        },
+      });
+      if (res.status !== 0) {
+        Shell.showToast(`Claim Swarm rejected (status=${res.status})`, "error");
+        return;
+      }
+      Shell.showToast(`Claimed ${scopeName || "-root-"} as swarm`, "success");
+      await refreshAll();
+    } catch (err) {
+      Shell.showToast(`Claim Swarm failed: ${err.message}`, "error");
+    }
   }
 
   async function refreshNodes() {
     const Shell = global.LGateway.Shell;
+    if ((!Shell.state.keys || !Shell.state.keys.length) && typeof Shell.loadKeysFromStore === "function") {
+      try { await Shell.loadKeysFromStore(); } catch (_) {}
+    }
     const keyInfo = activeKeyInfo();
+    const rawScope = (document.getElementById("swarmScopeInput")?.value || "swarm").trim().toLowerCase();
+    const scopeName = rawScope === "-root-" ? "" : rawScope;
+    const slug = encodeURIComponent(scopeName || "-root-");
     try {
-      const res = await Shell.apiPost("/scope/swarm", {
-        scope: "swarm",
+      const res = await Shell.apiPost(`/scope/${slug}`, {
+        scope: scopeName,
         identifiers: [],
         include_data: true,
         as_key: keyInfo.sigil || keyInfo.pubkey || null,
@@ -240,39 +524,59 @@
       const items = res.rhex || res.payload || [];
       const nodeMap = new Map();
       for (const r of items) {
-        if (r.intent?.rt === "usher:assign") {
-          const j = r.data_view?.json || r.data?.value?.Json || r.data?.value || {};
-          const role = j.role || "usher";
-          const assignedKeys = Array.isArray(j.keys) && j.keys.length
-            ? j.keys
-            : [r.intent?.usher_sigil || r.intent?.usher || r.intent?.author_sigil || "node"];
-          for (const k of assignedKeys) {
-            const id = typeof k === "string" ? k : (k?.sigil || k?.key || "node");
-            nodeMap.set(id, {
-              approved: true,
-              status: {
-                node_id: id,
-                sigil: id.startsWith("💠") ? id : (r.intent?.usher_sigil || r.intent?.author_sigil || id),
-                role,
-                diskless: false,
-                allocation: { percent: 0 },
-                used_bytes: 0,
-                shared_quota_bytes: 0,
-              },
-            });
-          }
-        } else if (r.intent?.rt === "usher:dismiss") {
-          const j = r.data_view?.json || r.data?.value?.Json || r.data?.value || {};
-          const dismissed = Array.isArray(j.keys) ? j.keys : [];
-          for (const k of dismissed) {
-            const id = typeof k === "string" ? k : (k?.sigil || k?.key || "");
-            if (id) nodeMap.delete(id);
-          }
+        const rt = r.intent?.rt || "";
+        if (rt !== "swarm:init" && rt !== "swarm:claim" && rt !== "swarm:remove" && rt !== "swarm:revoke" && rt !== "record:data") continue;
+        const j = extractWebFields(r);
+        const payload = j?.payload && typeof j.payload === "object" ? j.payload : j;
+        const kind = payload?.kind || "";
+        const isRemove = rt === "swarm:remove" || rt === "swarm:revoke" || kind === "swarm:remove" || kind === "swarm:revoke";
+        if (isRemove) {
+          const id = payload?.node_id || payload?.sigil;
+          if (id) nodeMap.delete(id);
+          continue;
+        }
+        const isInitOrClaim =
+          rt === "swarm:init" ||
+          rt === "swarm:claim" ||
+          r.intent?.schema === "lattice://schema.swarm.join_claim/@0" ||
+          r.intent?.schema === "lattice://schema.swarm.init/@0" ||
+          kind === "swarm:init" ||
+          kind === "swarm:join_claim" ||
+          kind === "swarm:member" ||
+          kind === "swarm:approve";
+        if (isInitOrClaim) {
+          const st = payload?.status || payload || {};
+          const storage = payload?.storage || st.storage || {};
+          const alloc = storage.allocation || st.allocation || { percent: 0 };
+          const id = st.node_id || payload?.node_id || Shell.state.activeUsherKey || Shell.state.defaultUsher || r.intent?.author_sigil || r.intent?.author || "node";
+          const sigil =
+            st.sigil ||
+            payload?.sigil ||
+            r.intent?.author_sigil ||
+            Shell?.state?.keys?.find((k) => k.pubkey === id)?.sigil ||
+            (id.length > 20 ? `${id.slice(0, 14)}…` : id);
+          nodeMap.set(id, {
+            approved: true,
+            status: {
+              node_id: id,
+              sigil,
+              role: st.role || payload?.role || "usher",
+              diskless: Boolean(st.diskless || storage.medium === "ram"),
+              allocation: alloc,
+              used_bytes: Number(st.used_bytes || payload?.used_bytes || 0),
+              shared_quota_bytes: Number(st.shared_quota_bytes || payload?.quota_bytes || payload?.shared_quota_bytes || alloc.bytes || 0),
+              probeState: id.length >= 32 ? "pending" : "offline",
+              online: null,
+            },
+          });
         }
       }
-      swarmState.nodes = Array.from(nodeMap.values());
+      const nodes = Array.from(nodeMap.values());
+      swarmState.nodes = nodes;
       renderSwarmSummary(document.getElementById("swarmSummaryCards"));
       renderNodesList(document.getElementById("swarmNodesList"));
+
+      await Promise.allSettled(nodes.map((entry) => probeNodeStatus(entry, keyInfo, scopeName)));
     } catch (err) {
       Shell.showToast(`Swarm scope read failed: ${err.message}`, "info");
     }
@@ -305,34 +609,42 @@
         swarmState.records = [];
       } else {
         swarmState.scopeExists = true;
+        swarmState.hasSwarmInit = allItems.some((r) => r.intent?.rt === "swarm:init");
         const perm = computeCanAppendRecordData(allItems, keyInfo);
         swarmState.canAppend = perm.canAppend;
         swarmState.statusMessage = perm.canAppend
           ? `${keyInfo.sigil || "key"} (${perm.groups.join(", ") || "policy"})`
           : perm.reason;
 
-        const items = allItems.filter((r) => r.intent?.rt === "record:data");
+        const items = allItems.filter((r) => r.intent?.rt === "record:data" || r.intent?.rt === "swarm:claim");
         const records = [];
         for (const r of items) {
-          const j = r.data_view?.json || r.data?.value?.Json || r.data?.value;
-          const enc = Boolean(j?.mode === "encrypted" || j?.kind === "encrypted" || j?.envelope);
+          const disp = extractWebFields(r);
+          const j = r.data_view?.json || r.data?.value?.Json || r.data?.value || disp;
+          const env = j?.envelope || (disp?.ciphertext ? disp : null);
+          const keyId = env?.key_id || disp?.key_id || "";
+          const enc = Boolean(j?.mode === "encrypted" || j?.kind === "encrypted" || env);
           let dec = null;
-          if (enc && j?.envelope) {
+          if (enc && env?.ciphertext) {
             try {
-              const d = await Shell.apiPost("/record/decrypt", { scope: swarmState.scope, envelope: j.envelope });
+              const d = await Shell.apiPost("/record/decrypt", { scope: swarmState.scope, envelope: env });
               dec = d.payload;
             } catch (_) {}
           } else if (j?.payload) {
             dec = j.payload;
           }
-          const isClaim = r.intent?.schema === "lattice://schema.swarm.join_claim/@0" || dec?.kind === "swarm:join_claim";
+          // One-time invites are encrypted with an ephemeral passkey, so skip raw `{}` noise
+          if (enc && !dec && String(keyId).startsWith("invite:")) {
+            continue;
+          }
+          const isClaim = r.intent?.rt === "swarm:claim" || r.intent?.schema === "lattice://schema.swarm.join_claim/@0" || dec?.kind === "swarm:join_claim";
           records.push({
             rt: r.intent?.rt || "record:data",
             author: r.intent?.author_sigil || r.intent?.author || "",
             encrypted: enc,
             decrypted: Boolean(dec),
             isClaim,
-            payload: dec || j || null,
+            payload: dec || (Object.keys(j || {}).length ? j : { key_id: keyId || "encrypted" }),
           });
         }
         swarmState.records = records;
@@ -340,6 +652,7 @@
     } catch (err) {
       swarmState.scopeExists = false;
       swarmState.canAppend = false;
+      swarmState.hasSwarmInit = false;
       swarmState.statusMessage = err?.message || "Scope unavailable on usher";
       swarmState.records = [];
     }
@@ -348,7 +661,52 @@
     renderRecordsList(document.getElementById("swarmRecordsList"));
   }
 
+  let recentSwarmScopes = [];
+  function loadRecentSwarmScopes() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("lg_swarm_history") || "[]");
+      if (Array.isArray(raw)) recentSwarmScopes = raw.slice(0, 12);
+    } catch (_) {}
+  }
+  function recordSwarmScope(scope) {
+    const label = (scope || "").trim() || "-root-";
+    recentSwarmScopes = [label, ...recentSwarmScopes.filter((s) => s !== label)].slice(0, 12);
+    try { localStorage.setItem("lg_swarm_history", JSON.stringify(recentSwarmScopes)); } catch (_) {}
+  }
+  function renderSwarmHistoryMenu() {
+    const menu = document.getElementById("swarmHistoryMenu");
+    if (!menu) return;
+    if (!recentSwarmScopes.length) {
+      menu.innerHTML = '<div class="p-2 lg-muted">No recent swarm scopes yet.</div>';
+      return;
+    }
+    menu.innerHTML = '<div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider lg-muted">Recent Swarm Scopes</div>' +
+      recentSwarmScopes.map((sc) => `
+        <button type="button" data-swarm-hist="${esc(sc)}"
+          class="w-full text-left px-2.5 py-1.5 rounded-lg mono hover:bg-white/5 truncate cursor-pointer">
+          lattice://${esc(sc)}/$
+        </button>`).join("");
+    menu.querySelectorAll("[data-swarm-hist]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        menu.classList.add("hidden");
+        const sc = btn.dataset.swarmHist;
+        const swInput = document.getElementById("swarmScopeInput");
+        if (swInput) swInput.value = sc;
+        if (global.LGateway?.Shell?.state?.activeTab === "swarm") {
+          global.LGateway.Shell.setAddressBar?.(`${sc}/$`);
+        }
+        refreshAll();
+      });
+    });
+  }
+
   async function refreshAll() {
+    const raw = (document.getElementById("swarmScopeInput")?.value || "swarm").trim().toLowerCase();
+    const sc = raw === "-root-" ? "" : raw;
+    recordSwarmScope(sc || "swarm");
+    if (global.LGateway?.Shell?.state?.activeTab === "swarm") {
+      global.LGateway.Shell.setAddressBar?.(`${sc || "-root-"}/$`);
+    }
     await Promise.all([refreshNodes(), inspectBootstrapScope()]);
   }
 
@@ -366,43 +724,87 @@
     const role = (document.getElementById("swarmRoleInput")?.value || "usher").trim();
     const linkedRaw = (document.getElementById("swarmLinkedScopesInput")?.value || "").trim();
     const linked_scopes = linkedRaw ? linkedRaw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+    const targetNode = (document.getElementById("swarmTargetNodeInput")?.value || "").trim() || null;
 
     try {
+      const nowMs = Date.now();
+      const randBytes = new Uint8Array(16);
+      crypto.getRandomValues(randBytes);
+      const inviteIdHex = Array.from(randBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const usherEp = Shell.state.activeUsherKey || Shell.state.defaultUsher || activeKeyInfo().pubkey || "";
+      const authorSigil = activeKeyInfo().sigil || activeKeyInfo().pubkey || "";
+
       const enc = await Shell.apiPost("/record/encrypt", {
         scope,
-        author: activeKeyInfo().sigil || activeKeyInfo().pubkey || null,
-        payload: { kind: "swarm:invite", ttl, role, linked_scopes, alias },
+        one_time: true,
+        payload: {
+          invite_id_hex: inviteIdHex,
+          swarm_scope: scope,
+          linked_scopes,
+          gossip_peers: usherEp ? [usherEp] : [],
+          role,
+          target_node: targetNode,
+          issued_at_ms: nowMs,
+          expires_at_ms: nowMs + ttl * 1000,
+        },
       });
       const res = await Shell.apiPost("/append", {
         input: {
           prev: "",
           scope,
-          author: activeKeyInfo().sigil || activeKeyInfo().pubkey || "",
-          usher: Shell.state.activeUsherKey || activeKeyInfo().pubkey || "",
+          author: authorSigil,
+          usher: usherEp,
           schema: "lattice://schema.record.data/@0",
           rt: "record:data",
           data_hash: "",
         },
         data_json: enc.record_data,
       });
-      Shell.showToast(res.status === 0 ? "Invite record appended to scope" : "Invite append submitted", "success");
-      return;
+      if (res.status !== 0 || !res.final_hash) {
+        Shell.showToast(`Invite append failed (status=${res.status})`, "error");
+        return;
+      }
+
+      let idPart = `base64:${res.final_hash}`;
+      if (alias) {
+        const cleanAlias = alias.startsWith("@") ? alias : `@${alias}`;
+        const aliasRes = await Shell.apiPost("/append", {
+          input: {
+            prev: "",
+            scope,
+            author: authorSigil,
+            usher: usherEp,
+            schema: "lattice://schema.alias.set/@0",
+            rt: "alias:set",
+            data_hash: "",
+          },
+          data_json: { label: cleanAlias, address: res.final_hash },
+        });
+        if (aliasRes.status === 0) idPart = cleanAlias;
+      }
+
+      const bareSigil = String(authorSigil).replace(/^💠/, "").toLowerCase();
+      const scopePart = scope || "-root-";
+      const uri = `lattice://${bareSigil}:${scopePart}/${idPart}`;
+      const passkey = enc.passkey || "";
+      const command = `usher-iroh join "${uri}" --usher "${usherEp}" --key "${passkey}"`;
+
       const box = document.getElementById("swarmInviteResult");
       if (box) {
         box.innerHTML = `
-          <div><span class="lg-muted">URI:</span> <span class="lg-accent-text break-all">${esc(res.uri)}</span></div>
-          <div><span class="lg-muted">Usher:</span> <span class="break-all">${esc(res.usher)}</span></div>
-          <div><span class="lg-muted">Key:</span> <span class="break-all">${esc(res.key)}</span></div>
+          <div><span class="lg-muted">URI:</span> <span class="lg-accent-text break-all">${esc(uri)}</span></div>
+          <div><span class="lg-muted">Usher:</span> <span class="break-all">${esc(usherEp)}</span></div>
+          <div><span class="lg-muted">Cipher Passkey:</span> <span class="break-all">${esc(passkey)}</span></div>
           <div class="pt-1 border-t border-white/10 flex items-center justify-between gap-2">
             <span class="lg-muted">Join command:</span>
             <button id="swarmCopyCmdBtn" type="button" class="lg-btn lg-btn-secondary px-2 py-0.5 text-[10px]">Copy</button>
           </div>
-          <div class="p-2 rounded break-all" style="background:var(--lg-bg)">${esc(res.command)}</div>
+          <div class="p-2 rounded break-all" style="background:var(--lg-bg)">${esc(command)}</div>
         `;
         box.classList.remove("hidden");
         document.getElementById("swarmCopyCmdBtn")?.addEventListener("click", async () => {
           try {
-            await navigator.clipboard.writeText(res.command);
+            await navigator.clipboard.writeText(command);
             Shell.showToast("Copied join command", "success");
           } catch (_) {}
         });
@@ -417,14 +819,17 @@
   function initSwarmLens() {
     if (swarmState.initialized) return;
     swarmState.initialized = true;
-    document.getElementById("swarmInspectBtn")?.addEventListener("click", refreshAll);
-    document.getElementById("swarmScopeInput")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        refreshAll();
-      }
+    loadRecentSwarmScopes();
+    const shBtn = document.getElementById("swarmHistoryBtn");
+    const shMenu = document.getElementById("swarmHistoryMenu");
+    shBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      renderSwarmHistoryMenu();
+      shMenu?.classList.toggle("hidden");
     });
-    document.getElementById("swarmScopeInput")?.addEventListener("change", inspectBootstrapScope);
+    document.addEventListener("click", (e) => {
+      if (shMenu && !shMenu.contains(e.target) && e.target !== shBtn) shMenu.classList.add("hidden");
+    });
     document.getElementById("swarmOpenInBrowserBtn")?.addEventListener("click", () => {
       const raw = (document.getElementById("swarmScopeInput")?.value || "swarm").trim().toLowerCase();
       global.__lgNavHandler?.({ action: "scope", scope: raw === "-root-" ? "" : raw });
@@ -436,7 +841,9 @@
       el.innerHTML = `<div class="text-xs lg-muted">Swarm controls work on any scope you have append access to (<span class="mono">lattice://&lt;sigil&gt;:&lt;scope&gt;/@alias</span>).</div>`;
       el.classList.toggle("hidden");
     });
-    global.addEventListener("lg:browsing-key-changed", inspectBootstrapScope);
+    global.addEventListener("lg:browsing-key-changed", refreshAll);
+    global.addEventListener("lg:keys-changed", refreshAll);
+    global.addEventListener("lg:keys-updated", inspectBootstrapScope);
     refreshAll();
   }
 

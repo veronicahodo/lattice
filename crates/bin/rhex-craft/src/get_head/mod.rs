@@ -1,8 +1,8 @@
 use anyhow::{Result, bail};
-use comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
+use lattice::comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
 use iroh::EndpointId;
 use key::enclave::Enclave;
-use scope::rhex::{
+use lattice::scope::rhex::{
     Rhex,
     data::RhexData,
     intent::RhexIntent,
@@ -44,8 +44,8 @@ pub async fn get_head_from_lattice(
         address: address.clone(),
         request: ChatterRequestType::Submit(rhex),
     };
-    let result = comms::submit::submit(vec![request]).await?;
-    let result: comms::chatter::ChatterResponse = result[0].clone();
+    let result = lattice::comms::submit::submit(vec![request]).await?;
+    let result: lattice::comms::chatter::ChatterResponse = result[0].clone();
     let head: Option<[u8; 32]> = match result.response {
         ChatterResponseType::Accepted(_hash) => {
             let data = RhexData::from_slice(&result.payload[0].data).unwrap();

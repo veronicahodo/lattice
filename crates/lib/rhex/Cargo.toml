@@ -1,5 +1,5 @@
 [package]
-name = "rhex"
+name = "cryptophysics-rhex"
 version = "0.1.0"
 edition = "2024"
 
@@ -16,9 +16,9 @@ base64 = { workspace = true }
 iroh = { workspace = true }
 iroh-blobs = { workspace = true }
 cbor2 = { workspace = true }
-time = { path = "../time" }
+time = { package = "cryptophysics-time", path = "../time" }
 hex = { workspace = true }
-key = { path = "../key" }
+key = { package = "cryptophysics-key", path = "../key" }
 pqcrypto-falcon = { workspace = true }
 pqcrypto-traits = { workspace = true }
 base32 = { workspace = true }

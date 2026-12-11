@@ -7,15 +7,19 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
+use lattice::comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
 use key::Key;
 use rhex::{
     Rhex,
     data::RhexData,
     intent::RhexIntent,
-    rt_structs::{lattice::RtLatticeGenesis, request::RtRequestRhex, scope::LineageReport},
+    rt_structs::{
+        lattice::RtLatticeGenesis,
+        request::RtRequestRhex,
+        scope::LineageReport,
+    },
 };
-use util::log;
+use lattice::util::log;
 
 use super::{
     GatewayError, GatewayState,
@@ -49,8 +53,10 @@ pub async fn get_keys(
         })
         .collect();
 
+    let default_usher = URL_SAFE_NO_PAD.encode(state.default_usher.as_bytes());
+    drop(enclave);
     let genesis_ms = resolve_genesis_ms(&state).await;
-    Ok(Json(GetKeysResponse { keys, genesis_ms }))
+    Ok(Json(GetKeysResponse { keys, genesis_ms, default_usher }))
 }
 
 /// `POST /scope/{name}/head` -> Submits a `query:head` R⬢ to the Usher.
@@ -60,7 +66,7 @@ pub async fn post_scope_head(
     Json(payload): Json<PostScopeHead>,
 ) -> Result<Json<PostScopeHeadResponse>, GatewayError> {
     let scope = payload.scope;
-    let address = state.default_usher;
+    let address = state.usher_pool.pick_for_scope(&scope, state.default_usher).await;
 
     let author_sigil = resolve_author_sigil(payload.as_key.as_deref(), &state.enclave).await?;
     let mut intent = RhexIntent::new();
@@ -130,7 +136,7 @@ pub async fn post_scope(
     Json(payload): Json<PostScope>,
 ) -> Result<Json<PostScopeResponse>, GatewayError> {
     let scope = payload.scope;
-    let address = state.default_usher;
+    let address = state.usher_pool.pick_for_scope(&scope, state.default_usher).await;
 
     let data = if payload.identifiers.is_empty() && payload.include_data.is_none() {
         RhexData::None
@@ -196,22 +202,6 @@ pub async fn post_template(
     State(state): State<GatewayState>,
     Json(payload): Json<PostTemplate>,
 ) -> Result<Response, GatewayError> {
-    /* let scope_dir = if payload.scope.is_empty() {
-        "-root-"
-    } else {
-        &payload.scope
-    };
-    let record_type = payload.record_type.replace(":", "_");
-    let path = format!(
-        "templates/scopes/{}/{}_v{}.html",
-        scope_dir, record_type, payload.version
-    );
-    let html = tokio::fs::read_to_string(&path).await.map_err(|_| {
-        GatewayError::NotFound(format!(
-            "Template not found for {}/{} v{}",
-            payload.scope, payload.record_type, payload.version
-        ))
-    })?;*/
     let cache_key = (payload.record_type.clone(), payload.version);
     if let Some(cached) = state.template_cache.read().await.get(&cache_key) {
         return Ok((
@@ -224,7 +214,7 @@ pub async fn post_template(
     }
 
     let fields = state.codecs.web_form(&payload.record_type).unwrap_or_else(|| {
-        use rhex::web::{WebField, WebFieldKind, WebFormItem, WebPanel, WebWidget, WebWidth};
+        use lattice::web::{WebField, WebFieldKind, WebFormItem, WebPanel, WebWidget, WebWidth};
         if payload.record_type == "value:set" {
             vec![WebFormItem::Panel(
                 WebPanel::new(
@@ -430,3 +420,10 @@ pub async fn post_scope_lineage(
     }
     Ok(Json(resp))
 }
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PostNodeStatusReq {
+    pub node_id: String,
+    pub as_key: Option<String>,
+}
+

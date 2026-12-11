@@ -89,6 +89,7 @@
     if (scope !== undefined) document.getElementById("appendScope").value = scope;
     if (rt) document.getElementById("appendRt").value = rt;
     if (schema !== undefined) document.getElementById("appendSchema").value = schema;
+    global.LGateway?.Shell?.syncAppendAddressBar?.();
     loadCurrentTemplate();
   }
 
@@ -109,6 +110,9 @@
     });
 
     document.getElementById("loadRtTemplateBtn").addEventListener("click", loadCurrentTemplate);
+    document.getElementById("appendScope")?.addEventListener("input", () => Shell.syncAppendAddressBar?.());
+    document.getElementById("appendRt")?.addEventListener("input", () => Shell.syncAppendAddressBar?.());
+    document.getElementById("appendSchema")?.addEventListener("input", () => Shell.syncAppendAddressBar?.());
     document.getElementById("appendRt")?.addEventListener("change", loadCurrentTemplate);
     document.getElementById("togglePipelineDetailsBtn").addEventListener("click", () => {
       document.getElementById("pipelineDetailsBox").classList.toggle("hidden");
