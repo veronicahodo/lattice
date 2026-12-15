@@ -9,5 +9,16 @@
     "ushers": "./ushers.cbor",
     "trans_registry": "./trans.cbor",
     "trans_store": "./trans/",
-    "bootstrap": "./bootstrap/"
+    "bootstrap": "./bootstrap/",
+    "rate_limits": {
+        "enabled": true,
+        "min_delta_micromarks": 1161,
+        "sample_window": 8,
+        "max_records_per_sync": 64,
+        "cooldown_micromarks": 348173,
+        "cooldown_backoff_multiplier": 2,
+        "max_cooldown_micromarks": 3481728,
+        "exempt_scopes": [""],
+        "per_scope": {}
+    }
 }

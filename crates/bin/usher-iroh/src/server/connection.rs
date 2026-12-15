@@ -1,13 +1,13 @@
 use std::{fmt, sync::Arc};
 use tokio::sync::Semaphore;
 
+use lattice::util::log;
 use iroh::{
     endpoint::Connection,
     protocol::{AcceptError, ProtocolHandler},
 };
 use crate::{
     config::UsherIrohConfig,
-    log,
     server::{appstate::AppState, process::process_stream},
 };
 

@@ -1,3 +1,4 @@
+pub mod append;
 pub mod blob;
 pub mod chatter;
 pub mod pool;

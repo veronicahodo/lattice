@@ -36,6 +36,7 @@ pub mod intent;
 pub mod iroh;
 pub mod print;
 pub mod respond;
+pub mod rt;
 pub mod rt_structs;
 pub mod signature;
 pub mod validate;
@@ -53,8 +54,8 @@ pub struct Rhex {
 
 impl Rhex {
     pub const MAGIC: [u8; 6] = *b"RHEX\x00\x03";
-    pub const MAX_DATA: usize = 2_048;
-    pub const MAX_OVERALL: usize = 10_240;
+    pub const MAX_DATA: usize = 4_096;
+    pub const MAX_OVERALL: usize = 16_384;
 
     pub fn new() -> Self {
         Self {

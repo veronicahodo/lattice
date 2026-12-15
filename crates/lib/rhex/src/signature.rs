@@ -1,6 +1,5 @@
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::Verifier;
 use iroh::PublicKey;
 use pqcrypto_falcon::falcon512;
 use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _};
@@ -51,7 +50,6 @@ pub fn sigil_bytes_for_pk(pk: &[u8]) -> [u8; 10] {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RhexSigAlgo {
-    Ed25519,
     Falcon512,
 }
 
@@ -63,14 +61,6 @@ pub struct AgileKey {
 }
 
 impl AgileKey {
-    /// Stores the compact 10-byte (80-bit) SigilID of an Ed25519 `pk` in `key_bytes`.
-    pub fn from_ed25519_sigil(pk: &PublicKey) -> Self {
-        Self {
-            algo: RhexSigAlgo::Ed25519,
-            key_bytes: sigil_bytes_for_pk(pk.as_bytes()).to_vec(),
-        }
-    }
-
     /// Stores the compact 10-byte (80-bit) SigilID of a Falcon-512 public key in `key_bytes`.
     pub fn from_falcon512_sigil(pq_pk: &[u8]) -> Self {
         Self {
@@ -143,38 +133,29 @@ pub struct RhexSignature {
 impl RhexSignature {
     /// Builds a `RhexSignature` from `Enclave::sign_agile` output using a compact 10-byte SigilID.
     pub fn from_agile_sigil(
-        is_falcon512: bool,
+        _is_falcon512: bool,
         full_pk_bytes: &[u8],
         sig: Vec<u8>,
         t: RhexSignatureType,
     ) -> Self {
-        let pk = if is_falcon512 {
-            AgileKey::from_falcon512_sigil(full_pk_bytes)
-        } else {
-            AgileKey {
-                algo: RhexSigAlgo::Ed25519,
-                key_bytes: sigil_bytes_for_pk(full_pk_bytes).to_vec(),
-            }
-        };
-        Self { pk, sig, t }
+        Self {
+            pk: AgileKey::from_falcon512_sigil(full_pk_bytes),
+            sig,
+            t,
+        }
     }
 
     /// Builds a `RhexSignature` from `Enclave::sign_agile` output with the full public key inline
     /// (used for genesis and ephemeral requests before a Scope has registered the key).
     pub fn from_agile_inline(
-        is_falcon512: bool,
+        _is_falcon512: bool,
         full_pk_bytes: Vec<u8>,
         sig: Vec<u8>,
         t: RhexSignatureType,
     ) -> Self {
-        let algo = if is_falcon512 {
-            RhexSigAlgo::Falcon512
-        } else {
-            RhexSigAlgo::Ed25519
-        };
         Self {
             pk: AgileKey {
-                algo,
+                algo: RhexSigAlgo::Falcon512,
                 key_bytes: full_pk_bytes,
             },
             sig,
@@ -184,7 +165,6 @@ impl RhexSignature {
 
     pub fn print(&self) -> String {
         let algo_prefix = match self.pk.algo {
-            RhexSigAlgo::Ed25519 => "ed25519",
             RhexSigAlgo::Falcon512 => "falcon512",
         };
         let pk = if self.pk.key_bytes.len() == 10 {
@@ -214,20 +194,6 @@ impl RhexSignature {
             return Ok(false);
         }
         match self.pk.algo {
-            RhexSigAlgo::Ed25519 => {
-                let Ok(pk_arr): Result<[u8; 32], _> = full_pk_bytes.try_into() else {
-                    return Ok(false);
-                };
-                let Ok(key) = ed25519_dalek::VerifyingKey::from_bytes(&pk_arr) else {
-                    return Ok(false);
-                };
-                let Ok(sig_bytes): Result<[u8; 64], _> = self.sig.clone().try_into() else {
-                    return Ok(false);
-                };
-                Ok(key
-                    .verify(hash, &ed25519_dalek::Signature::from_bytes(&sig_bytes))
-                    .is_ok())
-            }
             RhexSigAlgo::Falcon512 => {
                 let Ok(pk) = falcon512::PublicKey::from_bytes(full_pk_bytes) else {
                     return Ok(false);
@@ -240,23 +206,9 @@ impl RhexSignature {
         }
     }
 
-    /// Validates `self` using an externally resolved Ed25519 `PublicKey`.
-    pub fn validate_with_key(&self, hash: &[u8; 32], full_pk: &PublicKey) -> Result<bool> {
-        if self.pk.algo != RhexSigAlgo::Ed25519 {
-            return Ok(false);
-        }
-        self.validate_with_pq_bytes(hash, full_pk.as_bytes())
-    }
-
     /// Validates `self` when `self.pk.key_bytes` holds a full inline public key.
     pub fn validate(&self, hash: &[u8; 32]) -> Result<bool> {
         match self.pk.algo {
-            RhexSigAlgo::Ed25519 => {
-                let Ok(pk) = self.pk.try_to_publickey() else {
-                    return Ok(false);
-                };
-                self.validate_with_key(hash, &pk)
-            }
             RhexSigAlgo::Falcon512 => {
                 if self.pk.key_bytes.len() != falcon512::public_key_bytes() {
                     return Ok(false);

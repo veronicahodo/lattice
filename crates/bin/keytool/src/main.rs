@@ -1,6 +1,8 @@
+use anyhow::Result;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Parser, Subcommand};
 
-pub use key::Key;
+pub use key::{Key, enclave::Enclave};
 
 mod generate;
 mod import;
@@ -14,6 +16,14 @@ struct Cli {
     /// Path to the enclave directory containing .key files
     #[arg(short, long, global = true, default_value = "./keys", visible_alias = "enclave-path")]
     enclave: String,
+
+    /// Passphrase used to derive the 32-byte wrapping key for LKENC1-sealed enclaves
+    #[arg(long, global = true)]
+    passphrase: Option<String>,
+
+    /// Raw 32-byte wrapping key (64-char hex or base64url) for LKENC1-sealed enclaves
+    #[arg(long, global = true)]
+    wrapping_key: Option<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -53,19 +63,19 @@ enum Commands {
         #[arg(long)]
         expires: Option<u64>,
     },
-    /// Attach a Falcon-512 keypair to an existing Ed25519 .key file and migrate to <sigil>.key
+    /// Legacy key upgrade stub (all keys are Falcon-512 on the new lattice)
     Upgrade {
         /// Path to a .key file, SigilID, or base64url EndpointId in the enclave
         target: String,
     },
-    /// Import a Falcon-512 keypair (--secret-key + --public-key) or legacy 32-byte Ed25519 secret key
+    /// Import a Falcon-512 keypair (--secret-key + --public-key)
     Import {
-        /// Base64url-encoded secret key (Falcon-512 SK with --public-key, or legacy 32-byte Ed25519 SK)
+        /// Base64url-encoded Falcon-512 secret key
         #[arg(short, long)]
         secret_key: String,
-        /// Base64url-encoded Falcon-512 public key (required when importing a Falcon-512 keypair)
+        /// Base64url-encoded Falcon-512 public key
         #[arg(short, long)]
-        public_key: Option<String>,
+        public_key: String,
         #[arg(short, long)]
         name: Option<String>,
         #[arg(short, long)]
@@ -75,17 +85,65 @@ enum Commands {
     },
 }
 
+pub fn resolve_wrapping_key(
+    passphrase: Option<&str>,
+    wrapping_key: Option<&str>,
+) -> Result<Option<[u8; 32]>> {
+    if let Some(raw) = wrapping_key.map(str::trim).filter(|s| !s.is_empty()) {
+        if raw.len() == 64 && raw.chars().all(|c| c.is_ascii_hexdigit()) {
+            let bytes = hex::decode(raw)?;
+            let arr: [u8; 32] = bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Expected 32-byte hex wrapping key"))?;
+            return Ok(Some(arr));
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(raw)?;
+        let arr: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("Expected 32-byte base64url wrapping key"))?;
+        return Ok(Some(arr));
+    }
+    if let Some(pass) = passphrase.filter(|s| !s.is_empty()) {
+        return Ok(Some(blake3::derive_key(
+            "lattice/enclave/passphrase-wrap/v1",
+            pass.as_bytes(),
+        )));
+    }
+    Ok(None)
+}
+
+pub fn open_enclave(enclave_path: &str, wrapping_key: Option<[u8; 32]>) -> Enclave {
+    let p = enclave_path.to_string();
+    match wrapping_key {
+        Some(wk) => Enclave::new_sealed(Some(&p), wk),
+        None => Enclave::new(Some(&p)),
+    }
+}
+
 fn main() {
     println!("Lattice Key Tool v{}", env!("CARGO_PKG_VERSION"));
     let cli = Cli::parse();
     let enclave_path = cli.enclave;
+    let env_pass = std::env::var("LATTICE_ENCLAVE_PASSPHRASE").ok();
+    let env_key = std::env::var("LATTICE_ENCLAVE_KEY").ok();
+    let wrapping_key = match resolve_wrapping_key(
+        cli.passphrase.as_deref().or(env_pass.as_deref()),
+        cli.wrapping_key.as_deref().or(env_key.as_deref()),
+    ) {
+        Ok(wk) => wk,
+        Err(e) => {
+            eprintln!("Invalid wrapping key: {e}");
+            std::process::exit(1);
+        }
+    };
+
     match cli.command {
         Commands::Generate {
             name,
             time,
             expires,
         } => {
-            if let Err(e) = generate::generate(name, enclave_path, time, expires) {
+            if let Err(e) = generate::generate(name, enclave_path, time, expires, wrapping_key) {
                 eprintln!("Key generation failed: {e}");
                 std::process::exit(1);
             }
@@ -107,7 +165,9 @@ fn main() {
             time,
             expires,
         } => {
-            if let Err(e) = vanity::vanity(sigil_prefix, name, time, expires, enclave_path) {
+            if let Err(e) =
+                vanity::vanity(sigil_prefix, name, time, expires, enclave_path, wrapping_key)
+            {
                 eprintln!("Vanity failed: {e}");
                 std::process::exit(1);
             }
@@ -129,9 +189,10 @@ fn main() {
                 &enclave_path,
                 &name,
                 &secret_key,
-                public_key.as_deref(),
+                &public_key,
                 &time,
                 &expires,
+                wrapping_key,
             ) {
                 eprintln!("Import failed: {e}");
                 std::process::exit(1);

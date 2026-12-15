@@ -164,9 +164,8 @@ async fn run_steps(
                 }
             }
             "observer" => {
-                let time = time::get_current_time();
-                let hash = rhex.get_hash(RhexSignatureType::Observer(time));
-                ChatterRequestType::ObserverSign(hash)
+                let digest = rhex.observer_digest();
+                ChatterRequestType::ObserverSign(digest)
             }
             "submit" => {
                 *rhex = finalize(rhex)?;
@@ -230,6 +229,25 @@ async fn run_steps(
                     bail!("UsherSign rejected: {:?}", status);
                 }
                 other => bail!("Unexpected UsherSign response: {:?}", other),
+            },
+            "observer" => match &first.response {
+                ChatterResponseType::ObserverSignResponse(sig) => {
+                    let obs_time = match sig.t {
+                        RhexSignatureType::Observer(t) => t,
+                        _ => bail!("Invalid observer signature type"),
+                    };
+                    let expected = Rhex::observer_time_hash(&rhex.observer_digest(), obs_time);
+                    if !sig.validate(&expected)? {
+                        bail!("Observer signature failed validation");
+                    }
+                    rhex.sigs.push(sig.clone());
+                    rhex.single_disk_put(&rhex_out.to_string())?;
+                    println!("Added observer sig @ {} and saved!", obs_time);
+                }
+                ChatterResponseType::Rejected(status) => {
+                    bail!("ObserverSign rejected: {:?}", status);
+                }
+                other => bail!("Unexpected ObserverSign response: {:?}", other),
             },
             "quorum" => match &first.response {
                 ChatterResponseType::QuorumSignResponse { sig_hash, sig } => {

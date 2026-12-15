@@ -13,16 +13,17 @@ impl Rhex {
         if scope.is_empty() {
             return true;
         }
-        if scope.len() > 255
-            || scope.starts_with('.')
-            || scope.ends_with('.')
-            || scope.contains("..")
-        {
+        if scope.len() > 255 {
             return false;
         }
-        scope
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        scope.split('.').all(|seg| {
+            !seg.is_empty()
+                && !seg.starts_with('-')
+                && !seg.ends_with('-')
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
     }
 
     /// Validates that an alias label obeys scope naming practices:
@@ -88,12 +89,57 @@ impl Rhex {
     }
 
     /// # check_schema
-    /// This is supposed to check the `intent.schema` and validate
-    /// against it. It currently does none of this lol.
-    ///
+    /// Validates `intent.schema` URI formatting and ensures non-empty payloads
+    /// are well-formed for schema-tagged records.
     pub fn check_schema(&self) -> Result<CheckStatus> {
-        // TODO: actually do this? lol
-        Ok(CheckStatus::Success)
+        let Some(ref schema) = self.intent.schema else {
+            return Ok(CheckStatus::Success);
+        };
+        if schema.is_empty()
+            || schema.len() > 512
+            || schema.chars().any(|c| c.is_whitespace() || c.is_control())
+            || (!schema.starts_with("lattice://")
+                && !schema.starts_with("https://")
+                && !schema.starts_with("http://"))
+        {
+            return Ok(CheckStatus::SchemaFailed(format!(
+                "Invalid schema URI: {schema}"
+            )));
+        }
+        if self.data.is_empty() {
+            return Ok(CheckStatus::Success);
+        }
+        match crate::data::RhexData::from_slice(&self.data) {
+            Ok(crate::data::RhexData::Json(ref b)) => {
+                if serde_json::from_slice::<serde_json::Value>(b).is_err() {
+                    return Ok(CheckStatus::SchemaFailed(
+                        "Schema-tagged Json payload is not valid JSON".to_string(),
+                    ));
+                }
+                Ok(CheckStatus::Success)
+            }
+            Ok(crate::data::RhexData::Mixed { ref meta, .. }) => {
+                if serde_json::from_slice::<serde_json::Value>(meta).is_err() {
+                    return Ok(CheckStatus::SchemaFailed(
+                        "Schema-tagged Mixed metadata is not valid JSON".to_string(),
+                    ));
+                }
+                Ok(CheckStatus::Success)
+            }
+            Ok(crate::data::RhexData::Binary(ref b)) => {
+                if !b.is_empty()
+                    && cbor2::from_slice::<cbor2::Value>(b).is_err()
+                    && serde_json::from_slice::<serde_json::Value>(b).is_err()
+                {
+                    return Ok(CheckStatus::SchemaFailed(
+                        "Schema-tagged Binary payload is neither valid CBOR nor JSON".to_string(),
+                    ));
+                }
+                Ok(CheckStatus::Success)
+            }
+            Ok(_) => Ok(CheckStatus::Success),
+            Err(status) => Ok(status),
+        }
     }
 
     /// # check_sig
@@ -104,7 +150,7 @@ impl Rhex {
             return Ok(CheckStatus::SignatureInvalid(pos.min(255) as u8));
         }
         let sig_status = match self.sigs[pos].pk.algo {
-            RhexSigAlgo::Ed25519 | RhexSigAlgo::Falcon512 => self.validate_sig(pos)?,
+            RhexSigAlgo::Falcon512 => self.validate_sig(pos)?,
         };
         if !sig_status {
             return Ok(CheckStatus::SignatureInvalid(pos.min(255) as u8));
@@ -370,6 +416,22 @@ mod tests {
     }
 
     #[test]
+    fn scope_name_rejects_leading_trailing_hyphens_and_underscores() {
+        assert!(Rhex::is_valid_scope_name(""));
+        assert!(Rhex::is_valid_scope_name("motor.h0d0-wq7v-s2ss-9at7"));
+        assert!(Rhex::is_valid_scope_name("swarm.0123abcd"));
+        assert!(!Rhex::is_valid_scope_name("-root-"));
+        assert!(!Rhex::is_valid_scope_name("-abc"));
+        assert!(!Rhex::is_valid_scope_name("abc-"));
+        assert!(!Rhex::is_valid_scope_name("a.-b"));
+        assert!(!Rhex::is_valid_scope_name("a.b-"));
+        assert!(!Rhex::is_valid_scope_name(".a"));
+        assert!(!Rhex::is_valid_scope_name("a."));
+        assert!(!Rhex::is_valid_scope_name("a..b"));
+        assert!(!Rhex::is_valid_scope_name("swarm.luot1nq_"));
+    }
+
+    #[test]
     fn rejects_oversized_data_and_malformed_agile_key() {
         let mut r = Rhex::new();
         r.data = vec![0u8; Rhex::MAX_DATA + 1];
@@ -377,7 +439,7 @@ mod tests {
 
         let bad_sig = RhexSignature {
             pk: AgileKey {
-                algo: RhexSigAlgo::Ed25519,
+                algo: RhexSigAlgo::Falcon512,
                 key_bytes: vec![1, 2, 3], // not 32 bytes
             },
             sig: vec![0u8; 64],

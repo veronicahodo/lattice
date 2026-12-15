@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "rt": "usher:dismiss",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Dismiss Usher",
+      "icon": "server",
+      "tone": "warn",
+      "fields": [
+        { "name": "keys", "label": "EndpointIds", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "reason", "label": "Reason", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full" }
+      ]
+    }
+  ]
+}

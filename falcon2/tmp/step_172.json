@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "rt": "key:revoke",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Revoke Key Membership",
+      "icon": "key",
+      "tone": "warn",
+      "fields": [
+        { "name": "groups", "label": "Groups", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full" },
+        { "name": "keys", "label": "SigilIDs", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "reason", "label": "Reason", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full" }
+      ]
+    }
+  ]
+}

@@ -1,20 +1,7 @@
-use std::fs::{self};
+use std::fs;
 
 use anyhow::{Result, bail};
-use iroh_blobs::store::fs::FsStore;
 use lattice::Rhex;
-
-pub async fn append_store(rhex: &Rhex) -> Result<[u8; 32]> {
-    let store = FsStore::load("./store/").await?;
-    let bin = rhex.data.to_vec();
-    let outcome = store.blobs().add_bytes(bin).await?;
-    let record_hash = outcome.hash;
-    let tag = outcome.name;
-    println!("Success!");
-    println!("-> Canonical BLAKE3 Hash:> {:?}", hex::decode(record_hash));
-    println!("-> Local Storage Tag: {:?}", tag);
-    Ok(record_hash.as_bytes().clone())
-}
 
 pub async fn append_disk(rhex: &Rhex, scope_path: &String) -> Result<()> {
     if !Rhex::is_valid_scope_name(&rhex.intent.scope) {

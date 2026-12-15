@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Super Script (Pure `rhex-craft` + `usher-iroh` + Falcon-512, zero `curl`/`lgateway` required):
+# Revised Super Bootstrap (Current Lattice + Falcon-512 + Pure `rhex-craft` + `usher-iroh`)
 # Usage: ./super_bootstrap.bash [WORK_DIR] [KEY_1] [KEY_2] [KEY_3] [KEY_4] [KEY_5]
-# 1. Creates a fresh lattice dir ($1, default ./lattice-super)
-# 2. For slots 1..5: if a pre-generated .key path is given (non-empty and not "-"),
-#    copies/moves it into ${WORK_DIR}/keys/, ensures Falcon-512 via `keytool upgrade`,
-#    and normalizes filenames to lowercase `<sigil>.key` via `keytool view --rename`.
-#    Remaining slots up to 5 are generated fresh with `keytool generate`.
-# 3. Starts `usher-iroh` (configured with SigilID `usher_key` on loopback + `--unsafe-dev-auto-approve`)
-# 4. Uses `rhex-craft build --json --enclave` + `rhex-craft submit --enclave`
-#    to configure root ("") for 5 keys (including `pq_keys` Falcon-512 bindings)
-# 5. Creates sub-scopes: "swarm", "sigil", "schema", "lens" with all 5 keys as ushers & authors
-# 6. Publishes a `lens:default` + MarkRhex "Instructions" `value:set` in each scope
-# 7. Maps `@readme` -> the MarkRhex `value:set` `Final Hash` via `alias:set`
+#
+# 1. Prepares 5 Falcon-512 + derived Iroh keys in ${WORK_DIR}/keys/ (normalizing <sigil>.key names).
+# 2. Writes ${WORK_DIR}/config.json (with baseline `rate_limits`) and ${WORK_DIR}/lgateway.json.
+# 3. Starts `usher-iroh` on 127.0.0.1 with `--unsafe-dev-auto-approve`.
+# 4. Bootstraps root ("") with 5 Falcon-512 keys, policy, and manifesto.
+# 5. Creates:
+#    - `motor.<sigil>` + `.nameplate` (history of `value:set` records) + `.electrical` (data-heavy chain + `@rewind-YYYYMMDD` aliases)
+#    - `schema` + `schema.policy.set`, `schema.key.grant`, `schema.key.revoke`, `schema.usher.assign`, `schema.usher.dismiss` (`schema:set` + `@0` alias)
+#    - `swarm.<genesis-tag>` (key-independent swarm name anchored to genesis hash)
+#    - `lens` + key-gated `lens.<sigil>.motor`
 
 WORK_DIR="${1:-./lattice-super}"
 shift || true
@@ -23,6 +22,7 @@ BIN_DIR="${BIN_DIR:-./target/debug}"
 KEYTOOL="${BIN_DIR}/keytool"
 USHER_IROH="${BIN_DIR}/usher-iroh"
 RHEX_CRAFT="${BIN_DIR}/rhex-craft"
+LGATEWAY="${BIN_DIR}/lgateway"
 
 mkdir -p "${WORK_DIR}/keys" "${WORK_DIR}/scopes" "${WORK_DIR}/trans" "${WORK_DIR}/bootstrap" "${WORK_DIR}/tmp"
 
@@ -36,8 +36,8 @@ parse_key_output() {
   local OUT="$1"
   local IDX="$2"
   local PK PQ_PK SIGIL BARE
-  PK=$(echo "${OUT}" | sed -n 's/.*Iroh EndpointId: BASE64(\([^)]*\)).*/\1/p')
-  PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
+  PK=$(echo "${OUT}" | sed -n 's/.*Iroh EndpointId.*BASE64(\([^)]*\)).*/\1/p' | head -n 1)
+  PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p' | head -n 1)
   SIGIL=$(echo "${OUT}" | sed -n 's/.*SigilID: //p' | head -n 1 | tr -d '[:space:]')
   BARE=$(echo "${SIGIL#💠}" | tr '[:upper:]' '[:lower:]')
   if [[ -z "${PK}" || -z "${PQ_PK}" || -z "${BARE}" ]]; then
@@ -62,11 +62,6 @@ for idx in 0 1 2 3 4; do
     DEST_KEY="${WORK_DIR}/keys/$(basename "${ARG}")"
     cp "${ARG}" "${DEST_KEY}"
     OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" view "${DEST_KEY}")
-    PQ_PK=$(echo "${OUT}" | sed -n 's/.*Falcon-512 PK: BASE64(\([^)]*\)).*/\1/p')
-    if [[ -z "${PQ_PK}" ]]; then
-      echo "  Upgrading key #${NUM} with Falcon-512 keypair..."
-      OUT=$("${KEYTOOL}" -e "${WORK_DIR}/keys" upgrade "${DEST_KEY}")
-    fi
     parse_key_output "${OUT}" "${NUM}"
     echo "  Key ${NUM} (provided): ${SIGILS[$idx]} (${KEYS[$idx]})"
   else
@@ -86,11 +81,6 @@ K4="${KEYS[3]}"
 K5="${KEYS[4]}"
 S1="${SIGILS[0]}"
 S1_BARE="${BARE_SIGILS[0]}"
-PQ1="${PQ_KEYS[0]}"
-PQ2="${PQ_KEYS[1]}"
-PQ3="${PQ_KEYS[2]}"
-PQ4="${PQ_KEYS[3]}"
-PQ5="${PQ_KEYS[4]}"
 
 ALL_KEYS_JSON=$(printf '["%s","%s","%s","%s","%s"]' "${K1}" "${K2}" "${K3}" "${K4}" "${K5}")
 
@@ -98,6 +88,7 @@ cat > "${WORK_DIR}/config.json" <<JSON
 {
   "config": "${WORK_DIR}/config.json",
   "bind": "127.0.0.1",
+  "port": 1984,
   "root": "${WORK_DIR}/",
   "enclave": "${WORK_DIR}/keys/",
   "usher_key": "${S1_BARE}",
@@ -107,7 +98,27 @@ cat > "${WORK_DIR}/config.json" <<JSON
   "trans_registry": "${WORK_DIR}/trans.cbor",
   "trans_store": "${WORK_DIR}/trans/",
   "bootstrap": "${WORK_DIR}/bootstrap/",
-  "auto_approve": true
+  "auto_approve": true,
+  "rate_limits": {
+    "enabled": true,
+    "min_delta_micromarks": 1161,
+    "sample_window": 8,
+    "max_records_per_sync": 64,
+    "cooldown_micromarks": 348173,
+    "cooldown_backoff_multiplier": 2,
+    "max_cooldown_micromarks": 3481728,
+    "exempt_scopes": [""],
+    "per_scope": {}
+  }
+}
+JSON
+
+cat > "${WORK_DIR}/lgateway.json" <<JSON
+{
+  "bind_addr": "127.0.0.1:1978",
+  "enclave": "${WORK_DIR}/keys",
+  "usher": "${K1}",
+  "verbose": false
 }
 JSON
 
@@ -149,9 +160,56 @@ craft_and_submit() {
   LAST_HASH=$(echo "${OUT}" | sed -n 's/^Final Hash: //p' | tail -n 1)
 }
 
+enroll_5_keys() {
+  local SCOPE="$1"
+  local ALLOW_SUBSCOPES="${2:-false}"
+  local EXTRA_RTS=""
+  if [[ "${ALLOW_SUBSCOPES}" == "true" ]]; then
+    EXTRA_RTS='"scope:request","scope:create",'
+  fi
+  craft_and_submit "${SCOPE}" "policy:set" "{
+    \"desc\": \"${SCOPE} 5-Key Policy\",
+    \"eff\": 0,
+    \"exp\": 1000000000000000,
+    \"issued\": 0,
+    \"tags\": [],
+    \"rules\": [
+      {
+        \"rt\": [${EXTRA_RTS}\"schema:set\",\"value:set\",\"alias:set\",\"lens:default\",\"record:data\",\"key:*\",\"usher:*\",\"policy:set\"],
+        \"append\": [\"creator\",\"authors\"],
+        \"quorum\": [\"creator\",\"authors\"],
+        \"k\": 1, \"o\": 1, \"delay\": 0, \"window\": 25000
+      },
+      {
+        \"rt\": [\"query:*\"],
+        \"append\": [\"creator\",\"authors\"],
+        \"quorum\": [\"creator\",\"authors\"],
+        \"k\": 1, \"o\": 1, \"delay\": 0, \"window\": 25000
+      }
+    ]
+  }"
+  for idx in 0 1 2 3 4; do
+    Ki="${KEYS[$idx]}"
+    Si="${SIGILS[$idx]}"
+    PQi="${PQ_KEYS[$idx]}"
+    craft_and_submit "${SCOPE}" "key:grant" "{\"groups\":[\"creator\",\"authors\"],\"keys\":[\"${Si}\"],\"pq_keys\":[[\"${Si}\",\"${PQi}\"]],\"eff\":0,\"exp\":1000000000000000}"
+    craft_and_submit "${SCOPE}" "usher:assign" "{\"roles\":[\"actor\",\"quorum\"],\"keys\":[\"${Ki}\"],\"pq_keys\":[[\"${Ki}\",\"${PQi}\"]],\"eff\":0,\"exp\":1000000000000000}"
+  done
+}
+
+create_subscope() {
+  local PARENT="$1"
+  local CHILD="$2"
+  local ALLOW_SUBSCOPES="${3:-false}"
+  echo "--- Sub-scope: ${CHILD} (parent: ${PARENT:-<root>}) ---"
+  craft_and_submit "${PARENT}" "scope:request" "{\"scope\":\"${CHILD}\",\"token\":\"\",\"ushers\":${ALL_KEYS_JSON}}"
+  enroll_5_keys "${CHILD}" "${ALLOW_SUBSCOPES}"
+}
+
 echo "=== 3. Building out root scope (\"\") for 5 Falcon-512 keys ==="
 NOW_MS=$(python3 -c 'import time; print(int(time.time() * 1000))')
 craft_and_submit "" "lattice:genesis" "{\"at\":${NOW_MS},\"genesis_key\":\"${K1}\"}"
+
 craft_and_submit "" "policy:set" '{
   "desc": "Root 5-Key Policy",
   "eff": 0,
@@ -160,7 +218,7 @@ craft_and_submit "" "policy:set" '{
   "tags": ["bootstrap"],
   "rules": [
     {
-      "rt": ["scope:request","scope:create","key:*","usher:*","policy:set","value:set","alias:set","lens:default","record:data"],
+      "rt": ["scope:request","scope:create","key:*","usher:*","policy:set","value:set","alias:set","lens:default","record:data","schema:set"],
       "append": ["world_line_zero","creator","authors"],
       "quorum": ["world_line_zero","creator","authors"],
       "k": 1, "o": 1, "delay": 0, "window": 25000
@@ -219,69 +277,231 @@ PYEOF
 )
 craft_and_submit "" "value:set" "${MANIFESTO_JSON}"
 
-echo "=== 4. Creating sub-scopes: swarm, sigil, schema, lens ==="
-for SUB in swarm sigil schema lens; do
-  echo "--- Sub-scope: ${SUB} ---"
-  craft_and_submit "" "scope:request" "{\"scope\":\"${SUB}\",\"token\":\"\",\"ushers\":${ALL_KEYS_JSON}}"
+echo "=== 4. Showcase Asset: lattice://motor.${S1_BARE} ==="
+MOTOR_ROOT="motor.${S1_BARE}"
+MOTOR_NAMEPLATE="${MOTOR_ROOT}.nameplate"
+MOTOR_ELECTRICAL="${MOTOR_ROOT}.electrical"
 
-  craft_and_submit "${SUB}" "policy:set" "{
-    \"desc\": \"${SUB} 5-Key Policy\",
-    \"eff\": 0,
-    \"exp\": 1000000000000000,
-    \"issued\": 0,
-    \"tags\": [],
-    \"rules\": [
-      {
-        \"rt\": [\"value:set\",\"alias:set\",\"lens:default\",\"record:data\",\"key:*\",\"usher:*\",\"policy:set\"],
-        \"append\": [\"creator\",\"authors\"],
-        \"quorum\": [\"creator\",\"authors\"],
-        \"k\": 1, \"o\": 1, \"delay\": 0, \"window\": 25000
-      },
-      {
-        \"rt\": [\"query:*\"],
-        \"append\": [\"creator\",\"authors\"],
-        \"quorum\": [\"creator\",\"authors\"],
-        \"k\": 1, \"o\": 1, \"delay\": 0, \"window\": 25000
-      }
-    ]
-  }"
-  for idx in 0 1 2 3 4; do
-    Ki="${KEYS[$idx]}"
-    Si="${SIGILS[$idx]}"
-    PQi="${PQ_KEYS[$idx]}"
-    craft_and_submit "${SUB}" "key:grant" "{\"groups\":[\"creator\",\"authors\"],\"keys\":[\"${Si}\"],\"pq_keys\":[[\"${Si}\",\"${PQi}\"]],\"eff\":0,\"exp\":1000000000000000}"
-    craft_and_submit "${SUB}" "usher:assign" "{\"roles\":[\"actor\",\"quorum\"],\"keys\":[\"${Ki}\"],\"pq_keys\":[[\"${Ki}\",\"${PQi}\"]],\"eff\":0,\"exp\":1000000000000000}"
-  done
+create_subscope "" "motor" true
+create_subscope "motor" "${MOTOR_ROOT}" true
+craft_and_submit "${MOTOR_ROOT}" "lens:default" '{
+  "name": "Motor Asset Overview",
+  "entries": [
+    {
+      "type": "panel",
+      "label": "Asset Overview",
+      "icon": "cpu",
+      "entries": [
+        { "bind": "asset_summary", "label": "Summary", "width": "full", "widget": { "type": "markrhex" } },
+        { "bind": "site", "label": "Site", "width": "half", "widget": { "type": "badge" } },
+        { "bind": "status", "label": "Status", "width": "half", "widget": { "type": "badge" } }
+      ]
+    }
+  ]
+}'
+craft_and_submit "${MOTOR_ROOT}" "value:set" "{\"asset_summary\":\"# Industrial Induction Motor (${S1})\\n\\n- **Nameplate History:** \`lattice://${MOTOR_NAMEPLATE}\`\\n- **Electrical & Rewind Log:** \`lattice://${MOTOR_ELECTRICAL}\`\\n- **Latest Rewind Alias:** \`lattice://${MOTOR_ELECTRICAL}/@rewind-20261214\`\",\"site\":\"ASU-Lab-Bay-3\",\"status\":\"nominal\"}"
+craft_and_submit "${MOTOR_ROOT}" "alias:set" "{\"label\":\"@readme\",\"address\":\"${LAST_HASH}\"}"
 
-  craft_and_submit "${SUB}" "lens:default" "{
-    \"name\": \"${SUB} Instructions\",
-    \"entries\": [
-      {
-        \"type\": \"panel\",
-        \"label\": \"Instructions\",
-        \"icon\": \"book_open\",
-        \"entries\": [
-          {
-            \"bind\": \"instructions\",
-            \"label\": \"README (@readme)\",
-            \"width\": \"full\",
-            \"widget\": { \"type\": \"markrhex\" }
-          }
-        ]
-      }
-    ]
-  }"
+# 4a. .nameplate: history of value:set records
+create_subscope "${MOTOR_ROOT}" "${MOTOR_NAMEPLATE}" false
+craft_and_submit "${MOTOR_NAMEPLATE}" "lens:default" '{
+  "name": "Motor Nameplate",
+  "entries": [
+    {
+      "type": "panel",
+      "label": "Nameplate Specification",
+      "icon": "tag",
+      "entries": [
+        { "bind": "manufacturer", "label": "Manufacturer", "width": "half", "widget": { "type": "input" } },
+        { "bind": "frame", "label": "NEMA Frame", "width": "half", "widget": { "type": "input" } },
+        { "bind": "hp", "label": "Horsepower", "width": "third", "widget": { "type": "input" } },
+        { "bind": "volts", "label": "Voltage", "width": "third", "widget": { "type": "input" } },
+        { "bind": "rpm", "label": "RPM", "width": "third", "widget": { "type": "input" } },
+        { "bind": "note", "label": "Revision Note", "width": "full", "widget": { "type": "markrhex" } }
+      ]
+    }
+  ]
+}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "value:set" '{"manufacturer":"Baldor-Reliance","frame":"326T","hp":"50","volts":"480V 3-Ph","rpm":"1775","note":"Factory commissioning plate"}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "alias:set" "{\"label\":\"@factory\",\"address\":\"${LAST_HASH}\"}"
+craft_and_submit "${MOTOR_NAMEPLATE}" "value:set" '{"manufacturer":"Baldor-Reliance","frame":"326T","hp":"50","volts":"480V 3-Ph","rpm":"1775","note":"Installed at ASU Lab Bay 3, coupled to dynamometer"}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "value:set" '{"manufacturer":"Baldor-Reliance","frame":"326T","hp":"50","volts":"480V 3-Ph","rpm":"1775","note":"Drive-end bearing upgraded to SKF 6312-2Z ceramic hybrid"}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "value:set" '{"manufacturer":"Baldor-Reliance","frame":"326T","hp":"45","volts":"460V 3-Ph","rpm":"1765","note":"Derated to 45 HP continuous for high-ambient Phoenix summer duty"}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "value:set" '{"manufacturer":"Baldor-Reliance","frame":"326T","hp":"45","volts":"460V 3-Ph","rpm":"1765","note":"Post-rewind Class H insulation upgrade verified"}'
+craft_and_submit "${MOTOR_NAMEPLATE}" "alias:set" "{\"label\":\"@current\",\"address\":\"${LAST_HASH}\"}"
 
-  MD_DOC="# Instructions (${SUB})\n\nWelcome to \`rhex://${SUB}\`.\n\n- **Ushers & Authors:** 5 Falcon-512 keys enrolled\n- **Alias:** \`@readme\` points to this \`value:set\` record."
-  craft_and_submit "${SUB}" "value:set" "{\"instructions\":\"${MD_DOC}\"}"
+# 4b. .electrical: data-heavy telemetry + rewind log with @rewind-YYYYMMDD aliases
+create_subscope "${MOTOR_ROOT}" "${MOTOR_ELECTRICAL}" false
+craft_and_submit "${MOTOR_ELECTRICAL}" "lens:default" '{
+  "name": "Electrical & Rewind Log",
+  "entries": [
+    {
+      "type": "panel",
+      "label": "Winding & Insulation Telemetry",
+      "icon": "zap",
+      "entries": [
+        { "bind": "event", "label": "Event", "width": "half", "widget": { "type": "badge" } },
+        { "bind": "insulation_mohm", "label": "Megger (MΩ)", "width": "half", "widget": { "type": "input" } },
+        { "bind": "phase_ab_ohm", "label": "Phase A-B (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "phase_bc_ohm", "label": "Phase B-C (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "phase_ca_ohm", "label": "Phase C-A (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "report", "label": "Inspection Notes", "width": "full", "widget": { "type": "markrhex" } }
+      ]
+    }
+  ]
+}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "value:set" '{"event":"baseline-megger","insulation_mohm":"2400","phase_ab_ohm":"0.142","phase_bc_ohm":"0.143","phase_ca_ohm":"0.141","report":"Initial 1000V DC Megger baseline: Polarization Index 3.4"}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "record:data" '{"sample":"vib-01","rms_mm_s":1.12,"no_load_amps":18.4,"temp_c":54.2}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "value:set" '{"event":"rewind-20250615","insulation_mohm":"4100","phase_ab_ohm":"0.138","phase_bc_ohm":"0.138","phase_ca_ohm":"0.139","report":"### Stator Rewind (2025-06-15)\nRewound to Class H inverter-duty magnet wire, VPI epoxy dip."}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "alias:set" "{\"label\":\"@rewind-20250615\",\"address\":\"${LAST_HASH}\"}"
+craft_and_submit "${MOTOR_ELECTRICAL}" "record:data" '{"sample":"vib-02","rms_mm_s":0.94,"no_load_amps":17.9,"temp_c":51.8}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "record:data" '{"sample":"vib-03","rms_mm_s":1.05,"no_load_amps":18.1,"temp_c":56.0}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "record:data" '{"sample":"thermal-01","stator_c":78.4,"bearing_de_c":62.1,"bearing_nde_c":57.9}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "value:set" '{"event":"rewind-20261214","insulation_mohm":"4850","phase_ab_ohm":"0.136","phase_bc_ohm":"0.136","phase_ca_ohm":"0.137","report":"### Stator Rewind & Surge Test (2026-12-14)\nPassed 2.5 kV surge comparison, phase balance < 0.7%, ready for load."}'
+craft_and_submit "${MOTOR_ELECTRICAL}" "alias:set" "{\"label\":\"@rewind-20261214\",\"address\":\"${LAST_HASH}\"}"
 
-  README_HASH="${LAST_HASH}"
-  echo "  ${SUB} @readme -> ${README_HASH}"
-  craft_and_submit "${SUB}" "alias:set" "{\"label\":\"@readme\",\"address\":\"${README_HASH}\"}"
-done
+echo "=== 5. Schema Prototypes: lattice://schema.* ==="
+create_subscope "" "schema" true
+create_subscope "schema" "schema.policy" true
+create_subscope "schema" "schema.key" true
+create_subscope "schema" "schema.usher" true
 
-echo "=== Super Bootstrap Complete (Falcon-512 + pure rhex-craft)! ==="
-echo "To inspect in browser, launch lgateway:"
-echo "  LGATEWAY_ENCLAVE=${WORK_DIR}/keys LGATEWAY_USHER=${S1_BARE} ${BIN_DIR}/lgateway"
+publish_schema_proto() {
+  local PARENT="$1"
+  local SUB="$2"
+  local TARGET_RT="$3"
+  local SPEC_JSON="$4"
+  create_subscope "${PARENT}" "${SUB}" false
+  craft_and_submit "${SUB}" "schema:set" "${SPEC_JSON}"
+  craft_and_submit "${SUB}" "alias:set" "{\"label\":\"@0\",\"address\":\"${LAST_HASH}\"}"
+}
 
+publish_schema_proto "schema.policy" "schema.policy.set" "policy:set" '{
+  "version": 1,
+  "rt": "policy:set",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Scope Policy",
+      "icon": "shield",
+      "fields": [
+        { "name": "desc", "label": "Description", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full", "required": true },
+        { "name": "eff", "label": "Effective At", "kind": "timestamp", "wire_codec": "auto", "default_value": 0, "width": "half" },
+        { "name": "exp", "label": "Expires At", "kind": "timestamp", "wire_codec": "auto", "default_value": 1000000000000000, "width": "half" },
+        { "name": "rules", "label": "Rules", "kind": "json", "wire_codec": "auto", "default_value": [], "width": "full", "widget": "code" }
+      ]
+    }
+  ]
+}'
 
+publish_schema_proto "schema.key" "schema.key.grant" "key:grant" '{
+  "version": 1,
+  "rt": "key:grant",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Grant Key Membership",
+      "icon": "key",
+      "fields": [
+        { "name": "groups", "label": "Groups", "kind": "list", "wire_codec": "auto", "default_value": ["authors"], "width": "full", "required": true },
+        { "name": "keys", "label": "SigilIDs", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "eff", "label": "Effective At", "kind": "timestamp", "wire_codec": "auto", "default_value": 0, "width": "half" },
+        { "name": "exp", "label": "Expires At", "kind": "timestamp", "wire_codec": "auto", "default_value": 1000000000000000, "width": "half" }
+      ]
+    }
+  ]
+}'
+
+publish_schema_proto "schema.key" "schema.key.revoke" "key:revoke" '{
+  "version": 1,
+  "rt": "key:revoke",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Revoke Key Membership",
+      "icon": "key",
+      "tone": "warn",
+      "fields": [
+        { "name": "groups", "label": "Groups", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full" },
+        { "name": "keys", "label": "SigilIDs", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "reason", "label": "Reason", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full" }
+      ]
+    }
+  ]
+}'
+
+publish_schema_proto "schema.usher" "schema.usher.assign" "usher:assign" '{
+  "version": 1,
+  "rt": "usher:assign",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Assign Usher",
+      "icon": "server",
+      "fields": [
+        { "name": "roles", "label": "Roles", "kind": "list", "wire_codec": "auto", "default_value": ["actor", "quorum"], "width": "full", "required": true },
+        { "name": "keys", "label": "EndpointIds", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "eff", "label": "Effective At", "kind": "timestamp", "wire_codec": "auto", "default_value": 0, "width": "half" },
+        { "name": "exp", "label": "Expires At", "kind": "timestamp", "wire_codec": "auto", "default_value": 1000000000000000, "width": "half" }
+      ]
+    }
+  ]
+}'
+
+publish_schema_proto "schema.usher" "schema.usher.dismiss" "usher:dismiss" '{
+  "version": 1,
+  "rt": "usher:dismiss",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Dismiss Usher",
+      "icon": "server",
+      "tone": "warn",
+      "fields": [
+        { "name": "keys", "label": "EndpointIds", "kind": "list", "wire_codec": "auto", "default_value": [], "width": "full", "required": true },
+        { "name": "reason", "label": "Reason", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full" }
+      ]
+    }
+  ]
+}'
+
+echo "=== 6. Key-independent Swarm Scope: lattice://swarm.<charter-hash> ==="
+create_subscope "" "swarm" true
+# Anchor each swarm's name to its own immutable charter/creation hash (not one-time lattice:genesis)
+craft_and_submit "swarm" "record:data" "{\"kind\":\"swarm_charter\",\"created_at\":${NOW_MS}}"
+SWARM_CHARTER_HASH="${LAST_HASH}"
+SWARM_TAG=$(python3 - "${SWARM_CHARTER_HASH}" << 'PYEOF'
+import base64, sys
+raw_s = sys.argv[1].strip()
+raw_bytes = bytes.fromhex(raw_s[4:]) if raw_s.startswith("hex:") else base64.urlsafe_b64decode(raw_s + "=" * (-len(raw_s) % 4))
+ALPH = "0123456789abcdefghjkmnpqrstvwxyz"
+val = int.from_bytes(raw_bytes[:5], "big")
+print("".join(ALPH[(val >> (35 - 5 * i)) & 0x1f] for i in range(8)))
+PYEOF
+)
+SWARM_SCOPE="swarm.${SWARM_TAG}"
+craft_and_submit "swarm" "scope:request" "{\"scope\":\"${SWARM_SCOPE}\",\"token\":\"\",\"ushers\":${ALL_KEYS_JSON}}"
+SWARM_REQ_HASH="${LAST_HASH}"
+enroll_5_keys "${SWARM_SCOPE}" true
+craft_and_submit "${SWARM_SCOPE}" "value:set" "{\"swarm_name\":\"${SWARM_SCOPE}\",\"charter_hash\":\"${SWARM_CHARTER_HASH}\",\"scope_request_hash\":\"${SWARM_REQ_HASH}\",\"note\":\"Swarm name anchored to its own immutable charter/scope-request hash, independent of rotatable node keys.\"}"
+craft_and_submit "${SWARM_SCOPE}" "alias:set" "{\"label\":\"@readme\",\"address\":\"${LAST_HASH}\"}"
+
+echo "=== 7. Key-Gated Lens Registry: lattice://lens + lens.${S1_BARE}.motor ==="
+create_subscope "" "lens" true
+LENS_OWNER="lens.${S1_BARE}"
+create_subscope "lens" "${LENS_OWNER}" true
+LENS_SUB="${LENS_OWNER}.motor"
+create_subscope "${LENS_OWNER}" "${LENS_SUB}" false
+craft_and_submit "${LENS_SUB}" "value:set" "{\"lens_owner\":\"${S1}\",\"subtype\":\"motor\",\"description\":\"Key-gated lens sub-scope under lattice://lens/\"}"
+craft_and_submit "${LENS_SUB}" "alias:set" "{\"label\":\"@readme\",\"address\":\"${LAST_HASH}\"}"
+
+echo "=== Super Bootstrap Complete! ==="
+echo "  Motor Asset:   lattice://${MOTOR_ROOT}"
+echo "  Nameplate:     lattice://${MOTOR_NAMEPLATE} (@factory, @current)"
+echo "  Electrical:    lattice://${MOTOR_ELECTRICAL} (@rewind-20250615, @rewind-20261214)"
+echo "  Schemas:       lattice://schema.policy.set/@0, schema.key.grant/@0, schema.usher.assign/@0"
+echo "  Swarm:         lattice://${SWARM_SCOPE}"
+echo "  Lens Subscope: lattice://${LENS_SUB}"
+echo ""
+echo "Launch lgateway:"
+echo "  ${LGATEWAY} --config ${WORK_DIR}/lgateway.json"

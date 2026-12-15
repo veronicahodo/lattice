@@ -108,7 +108,7 @@ impl StorageRuntime {
                 &base64::engine::general_purpose::URL_SAFE_NO_PAD,
                 pk.as_bytes(),
             ),
-            sigil: crate::log::short_key(pk),
+            sigil: lattice::util::log::short_key(pk),
             role: role.to_string(),
             medium: guard.medium,
             diskless: guard.diskless,

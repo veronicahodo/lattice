@@ -45,8 +45,7 @@ fn load_enclave_with_keyfile(
     let mut enc = Enclave::new(Some(&path_str));
     enc.populate()?;
     if let Some(kf) = key_file.map(str::trim).filter(|s| !s.is_empty()) {
-        let mut k = key::Key::from_slice(&std::fs::read(kf)?)?;
-        k.ensure_falcon512();
+        let k = key::Key::from_slice(&std::fs::read(kf)?)?;
         let pk = k.pk.ok_or_else(|| anyhow::anyhow!("Imported key missing public key"))?;
         std::fs::create_dir_all(&path_str)?;
         std::fs::write(format!("{path_str}/{}.key", hex::encode(pk.as_bytes())), k.to_vec()?)?;

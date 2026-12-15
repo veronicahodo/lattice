@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ed25519-dalek = { workspace = true }
 serde = { workspace = true }
 rand = { workspace = true }
 blake3 = { workspace = true }

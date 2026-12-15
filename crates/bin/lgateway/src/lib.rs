@@ -2,7 +2,7 @@
 
 pub mod gateway;
 
-use std::sync::Arc;
+use std::{fs, path::Path, sync::Arc};
 
 use anyhow::Result;
 use iroh::PublicKey;
@@ -13,8 +13,42 @@ use lattice::util::log;
 
 pub use gateway::{GatewayLimiter, GatewayState, RateLimitConfig, lgateway_router};
 
-/// Builds a `GatewayState` from an initialized `Enclave` and default Usher `EndpointId`,
-/// reading rate-limit settings from `LGATEWAY_RATE_LIMIT` / `LGATEWAY_MAX_CONCURRENT` env vars.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LGatewayConfig {
+    pub bind_addr: String,
+    pub enclave: String,
+    pub usher: Option<String>,
+    pub observers: Vec<String>,
+    pub verbose: bool,
+    pub limits: RateLimitConfig,
+}
+
+impl Default for LGatewayConfig {
+    fn default() -> Self {
+        Self {
+            bind_addr: "127.0.0.1:1978".to_string(),
+            enclave: "./enclave".to_string(),
+            usher: None,
+            observers: Vec::new(),
+            verbose: false,
+            limits: RateLimitConfig::default(),
+        }
+    }
+}
+
+impl LGatewayConfig {
+    pub fn load_or_default(path: &str) -> Result<Self> {
+        if Path::new(path).exists() {
+            let raw = fs::read_to_string(path)?;
+            Ok(serde_json::from_str(&raw)?)
+        } else {
+            Ok(Self::default())
+        }
+    }
+}
+
+/// Builds a `GatewayState` from an initialized `Enclave` and default Usher `EndpointId`.
 pub async fn build_state_from_enclave(
     enclave: Enclave,
     default_usher: PublicKey,
@@ -26,7 +60,7 @@ pub async fn build_state_from_enclave(
         default_usher,
         observer_peers,
         verbose,
-        RateLimitConfig::from_env(),
+        RateLimitConfig::default(),
     )
     .await
 }

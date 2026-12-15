@@ -394,18 +394,31 @@ pub async fn post_scope_lineage(
         }
     };
 
+    let proof_times: std::collections::HashMap<[u8; 32], u64> = report
+        .proof_records
+        .iter()
+        .filter_map(|r| Some((r.curr?, r.context.as_ref()?.at)))
+        .collect();
+
     let resp = PostScopeLineageResponse {
         verified: report.verified,
         root_genesis_hash: report.root_genesis_hash.map(|h| URL_SAFE_NO_PAD.encode(h)),
         hops: report
             .hops
             .into_iter()
-            .map(|h| WebLineageHop {
-                scope: h.scope,
-                genesis_hash: h.genesis_hash.map(|g| URL_SAFE_NO_PAD.encode(g)),
-                parent_create_hash: h.parent_create_hash.map(|p| URL_SAFE_NO_PAD.encode(p)),
-                parent_at: h.parent_at,
-                genesis_at: 0,
+            .map(|h| {
+                let genesis_at = h
+                    .genesis_hash
+                    .and_then(|g| proof_times.get(&g).copied())
+                    .or(h.parent_at)
+                    .unwrap_or(0);
+                WebLineageHop {
+                    scope: h.scope,
+                    genesis_hash: h.genesis_hash.map(|g| URL_SAFE_NO_PAD.encode(g)),
+                    parent_create_hash: h.parent_create_hash.map(|p| URL_SAFE_NO_PAD.encode(p)),
+                    parent_at: h.parent_at,
+                    genesis_at,
+                }
             })
             .collect(),
         error: report.error,
@@ -421,9 +434,5 @@ pub async fn post_scope_lineage(
     Ok(Json(resp))
 }
 
-#[derive(Debug, serde::Deserialize)]
-pub struct PostNodeStatusReq {
-    pub node_id: String,
-    pub as_key: Option<String>,
-}
+
 

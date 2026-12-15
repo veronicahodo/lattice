@@ -41,14 +41,12 @@ pub enum Commands {
         #[arg(short, long)]
         use_curr: bool,
     },
-    Genesis {
-        /// Config file for genesis
-        #[arg(short, long)]
-        config: Option<String>,
-    },
     View {
         #[arg(short, long)]
         input: String,
+        /// Expand full Base64 hashes, keys, signatures, and payloads
+        #[arg(long, default_value_t = false)]
+        full: bool,
     },
     Submit {
         #[arg(long)]

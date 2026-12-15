@@ -1,8 +1,8 @@
+use lattice::util::log;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::SeekFrom,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Result, bail};
@@ -18,7 +18,7 @@ use tokio::{
     sync::{Mutex, RwLock, Semaphore, mpsc},
 };
 
-use crate::{config::UsherIrohConfig, gossip::sync::scope_tier_for, log};
+use crate::{config::UsherIrohConfig, gossip::sync::scope_tier_for};
 
 const BLOCK_SIZE: u64 = 1024 * 1024; // 1 MiB
 const MAX_CONCURRENT_BLOBS: usize = 4;
@@ -96,13 +96,6 @@ impl BlobSyncQueue {
     }
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 async fn pull_blob_multi_usher(
     endpoint: &Endpoint,
     lattice: &Arc<RwLock<Lattice>>,
@@ -166,7 +159,7 @@ async fn pull_blob_multi_usher(
         }
     }
 
-    let now_ms = now_unix_ms();
+    let now_ms = time::get_current_time();
     let tag = format!("sync_{}_{}_{}", hex::encode(&job.hash[..6]), now_ms, rand::random::<u64>());
     let (temp_path, _std_file) = {
         let bs = blob_store.read().await;

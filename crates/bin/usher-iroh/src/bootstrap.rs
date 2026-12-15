@@ -1,3 +1,4 @@
+use lattice::util::log;
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lattice::comms::chatter::{ChatterRequest, ChatterRequestType, ChatterResponseType};
@@ -17,7 +18,7 @@ use lattice::{
     usher::UsherMap,
 };
 
-use crate::{config::UsherIrohConfig, log};
+use crate::{config::UsherIrohConfig};
 
 /// Pulls trusted (and optionally encrypted `record:data`) configuration records
 /// from `config.bootstrap_scope` via `config.bootstrap_usher` or known `usher_map` peers.

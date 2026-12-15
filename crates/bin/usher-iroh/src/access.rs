@@ -9,7 +9,7 @@ use lattice::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::log;
+use lattice::util::log;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockedEntry {

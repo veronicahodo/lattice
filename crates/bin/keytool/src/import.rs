@@ -1,9 +1,8 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use base64::engine::{
     Engine as _,
     general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use iroh::SecretKey;
 
 fn decode_b64_flexible(input: &str) -> Result<Vec<u8>> {
     let trimmed = input.trim();
@@ -14,32 +13,20 @@ fn decode_b64_flexible(input: &str) -> Result<Vec<u8>> {
 }
 
 pub fn import(
-    enclave_path: &String,
+    enclave_path: &str,
     name: &Option<String>,
-    secret_input: &String,
-    public_input: Option<&str>,
+    secret_input: &str,
+    public_input: &str,
     time: &Option<u64>,
     expires: &Option<u64>,
+    wrapping_key: Option<[u8; 32]>,
 ) -> Result<()> {
-    let mut enclave = key::enclave::Enclave::new(Some(enclave_path));
+    let mut enclave = crate::open_enclave(enclave_path, wrapping_key);
     let _ = enclave.populate();
 
     let sk_bytes = decode_b64_flexible(secret_input)?;
-
-    let key = if let Some(pk_str) = public_input {
-        let pk_bytes = decode_b64_flexible(pk_str)?;
-        enclave.import_falcon(pk_bytes, sk_bytes, name.clone(), *time, *expires)?
-    } else if sk_bytes.len() == 32 {
-        let secret_key: [u8; 32] = sk_bytes
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("Expected 32-byte Ed25519 secret key"))?;
-        enclave.import(&SecretKey::from_bytes(&secret_key), name, time, expires)?
-    } else {
-        bail!(
-            "Got {}-byte secret key without --public-key; pass --public-key <base64url> to import a Falcon-512 keypair, or a 32-byte Ed25519 secret key",
-            sk_bytes.len()
-        );
-    };
+    let pk_bytes = decode_b64_flexible(public_input)?;
+    let key = enclave.import_falcon(pk_bytes, sk_bytes, name.clone(), *time, *expires)?;
 
     println!(
         "Imported key 💠{} -> {}",

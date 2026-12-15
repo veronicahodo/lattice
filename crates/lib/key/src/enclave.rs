@@ -7,14 +7,16 @@ use anyhow::{Ok, Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{PublicKey, SecretKey};
 
-use crate::{Key, KeyInstanced};
+use crate::{Key, KeyInstanced, crypto::constant_time_eq};
 
 const ENC_KEY_MAGIC: &[u8; 6] = b"LKENC1";
+const ENC_KEY_SIGIL_LEN: usize = 10;
 const ENC_KEY_NONCE_LEN: usize = 24;
 const ENC_KEY_MAC_LEN: usize = 32;
 const DOMAIN_KEY_ENC: &str = "lattice/enclave/key-enc/v1";
 const DOMAIN_KEY_MAC: &str = "lattice/enclave/key-mac/v1";
 
+/// Format: `LKENC1 (6B) || sigil (10B) || nonce (24B) || mac (32B) || ciphertext`
 fn seal_key_bytes(wrapping_key: &[u8; 32], sigil: &[u8; 10], plaintext: &[u8]) -> Vec<u8> {
     let nonce: [u8; ENC_KEY_NONCE_LEN] = rand::random();
     let mut material = [0u8; 32 + ENC_KEY_NONCE_LEN];
@@ -37,21 +39,49 @@ fn seal_key_bytes(wrapping_key: &[u8; 32], sigil: &[u8; 10], plaintext: &[u8]) -
     mac_hasher.update(&ciphertext);
     let mac = mac_hasher.finalize();
 
-    let mut out = Vec::with_capacity(ENC_KEY_MAGIC.len() + ENC_KEY_NONCE_LEN + ENC_KEY_MAC_LEN + ciphertext.len());
+    let mut out = Vec::with_capacity(
+        ENC_KEY_MAGIC.len()
+            + ENC_KEY_SIGIL_LEN
+            + ENC_KEY_NONCE_LEN
+            + ENC_KEY_MAC_LEN
+            + ciphertext.len(),
+    );
     out.extend_from_slice(ENC_KEY_MAGIC);
+    out.extend_from_slice(sigil);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(mac.as_bytes());
     out.extend_from_slice(&ciphertext);
     out
 }
 
-fn unseal_key_bytes(wrapping_key: &[u8; 32], sigil_hint: Option<&[u8; 10]>, raw: &[u8]) -> Result<Vec<u8>> {
-    let header_len = ENC_KEY_MAGIC.len() + ENC_KEY_NONCE_LEN + ENC_KEY_MAC_LEN;
+/// Strictly Encrypt-then-MAC: verifies the 32-byte MAC in constant time BEFORE
+/// decrypting or parsing any CBOR bytes.
+fn unseal_key_bytes(
+    wrapping_key: &[u8; 32],
+    sigil_hint: Option<&[u8; 10]>,
+    raw: &[u8],
+) -> Result<Vec<u8>> {
+    let header_len =
+        ENC_KEY_MAGIC.len() + ENC_KEY_SIGIL_LEN + ENC_KEY_NONCE_LEN + ENC_KEY_MAC_LEN;
     if raw.len() < header_len || &raw[..ENC_KEY_MAGIC.len()] != ENC_KEY_MAGIC {
-        return Ok(raw.to_vec());
+        bail!("Invalid or unsealed .key file header");
     }
-    let nonce = &raw[ENC_KEY_MAGIC.len()..ENC_KEY_MAGIC.len() + ENC_KEY_NONCE_LEN];
-    let mac_bytes = &raw[ENC_KEY_MAGIC.len() + ENC_KEY_NONCE_LEN..header_len];
+
+    let sigil_off = ENC_KEY_MAGIC.len();
+    let nonce_off = sigil_off + ENC_KEY_SIGIL_LEN;
+    let mac_off = nonce_off + ENC_KEY_NONCE_LEN;
+
+    let mut sigil_in_hdr = [0u8; 10];
+    sigil_in_hdr.copy_from_slice(&raw[sigil_off..nonce_off]);
+    if let Some(hint) = sigil_hint
+        && hint != &sigil_in_hdr
+    {
+        bail!("Encrypted .key sigil header mismatch");
+    }
+
+    let nonce = &raw[nonce_off..mac_off];
+    let mut mac_bytes = [0u8; 32];
+    mac_bytes.copy_from_slice(&raw[mac_off..header_len]);
     let ciphertext = &raw[header_len..];
 
     let mut material = [0u8; 32 + ENC_KEY_NONCE_LEN];
@@ -60,16 +90,15 @@ fn unseal_key_bytes(wrapping_key: &[u8; 32], sigil_hint: Option<&[u8; 10]>, raw:
     let enc_key = blake3::derive_key(DOMAIN_KEY_ENC, &material);
     let mac_key = blake3::derive_key(DOMAIN_KEY_MAC, &material);
 
-    if let Some(sigil) = sigil_hint {
-        let mut mac_hasher = blake3::Hasher::new_keyed(&mac_key);
-        mac_hasher.update(ENC_KEY_MAGIC);
-        mac_hasher.update(sigil);
-        mac_hasher.update(nonce);
-        mac_hasher.update(ciphertext);
-        let expected = mac_hasher.finalize();
-        if expected.as_bytes() != mac_bytes {
-            bail!("Encrypted .key MAC verification failed");
-        }
+    let mut mac_hasher = blake3::Hasher::new_keyed(&mac_key);
+    mac_hasher.update(ENC_KEY_MAGIC);
+    mac_hasher.update(&sigil_in_hdr);
+    mac_hasher.update(nonce);
+    mac_hasher.update(ciphertext);
+    let expected: [u8; 32] = mac_hasher.finalize().into();
+
+    if !constant_time_eq(&expected, &mac_bytes) {
+        bail!("Encrypted .key MAC verification failed");
     }
 
     let mut xof = blake3::Hasher::new_keyed(&enc_key);
@@ -79,18 +108,9 @@ fn unseal_key_bytes(wrapping_key: &[u8; 32], sigil_hint: Option<&[u8; 10]>, raw:
     reader.fill(&mut stream);
     let plaintext: Vec<u8> = ciphertext.iter().zip(&stream).map(|(c, k)| c ^ k).collect();
 
-    if sigil_hint.is_none() {
-        let parsed = Key::from_slice(&plaintext)?;
-        let sigil = parsed.sigil_bytes();
-        let mut mac_hasher = blake3::Hasher::new_keyed(&mac_key);
-        mac_hasher.update(ENC_KEY_MAGIC);
-        mac_hasher.update(&sigil);
-        mac_hasher.update(nonce);
-        mac_hasher.update(ciphertext);
-        let expected = mac_hasher.finalize();
-        if expected.as_bytes() != mac_bytes {
-            bail!("Encrypted .key MAC verification failed");
-        }
+    let parsed = Key::from_slice(&plaintext)?;
+    if parsed.sigil_bytes() != sigil_in_hdr {
+        bail!("Decrypted .key SigilID does not match authenticated header");
     }
 
     Ok(plaintext)
@@ -116,7 +136,7 @@ pub trait KeyBackend: Send + Sync {
     }
 }
 
-/// Filesystem `.key` backend supporting both plaintext CBOR (legacy/CLI) and
+/// Filesystem `.key` backend supporting plaintext CBOR (CLI) and
 /// `LKENC1` AEAD-sealed `.key` files at rest.
 pub struct DiskKeyBackend {
     pub path: String,
@@ -143,6 +163,9 @@ impl DiskKeyBackend {
             };
             let pt = unseal_key_bytes(wk, sigil_hint, raw)?;
             return Key::from_slice(&pt);
+        }
+        if self.wrapping_key.is_some() {
+            bail!("Refusing unsealed plaintext .key file in a sealed Enclave");
         }
         Key::from_slice(&raw.to_vec())
     }
@@ -225,7 +248,7 @@ impl Enclave {
     }
 
     /// Creates a disk-backed enclave whose `.key` files are AEAD-sealed at rest using `wrapping_key`
-    /// (e.g. unwrapped from OS Keychain / Android Keystore).
+    /// (e.g. unwrapped from OS Keychain / Android Keystore / passphrase).
     pub fn new_sealed(path: Option<&String>, wrapping_key: [u8; 32]) -> Self {
         let default_path = "./keys/".to_string();
         let path = path.cloned().unwrap_or(default_path);
@@ -283,16 +306,19 @@ impl Enclave {
         self.backend.load_key(sigil, fallback_pk)
     }
 
-    /// Pulls a single key by Iroh `EndpointId` (`PublicKey`).
+    /// Pulls a single key by derived Iroh `EndpointId` (`PublicKey`).
     pub fn disk_get(&self, pk: &PublicKey) -> Result<Key> {
-        if let Some(sigil) = self.endpoints.get(pk.as_bytes()) {
-            if let std::result::Result::Ok(key) = self.disk_get_sigil(sigil) {
-                return Ok(key);
-            }
+        if let Some(sigil) = self.endpoints.get(pk.as_bytes())
+            && let std::result::Result::Ok(key) = self.disk_get_sigil(sigil)
+        {
+            return Ok(key);
         }
         let legacy = self.legacy_pk_path(pk);
-        let data = fs::read(&legacy)?;
-        Key::from_slice(&data)
+        let raw = fs::read(&legacy)?;
+        if raw.starts_with(ENC_KEY_MAGIC) {
+            bail!("Encrypted legacy key must be loaded via KeyBackend");
+        }
+        Key::from_slice(&raw)
     }
 
     /// Persists a `Key` via the active `KeyBackend`.
@@ -306,7 +332,7 @@ impl Enclave {
         self.disk_put_key(&key)
     }
 
-    /// Legacy wrapper for `disk_put_sigil` via Iroh `PublicKey`.
+    /// Wrapper for `disk_put_sigil` via derived Iroh `PublicKey`.
     pub fn disk_put(&self, pk: [u8; 32]) -> Result<()> {
         let iroh_pk = PublicKey::from_bytes(&pk)?;
         let key = self.disk_get(&iroh_pk)?;
@@ -327,17 +353,17 @@ impl Enclave {
         Ok(())
     }
 
-    /// Signs `msg` with the Iroh Ed25519 transport key associated with `pk`.
-    pub fn sign(&self, pk: &PublicKey, msg: &[u8]) -> Result<[u8; 64]> {
+    /// Signs `msg` with the derived Iroh QUIC transport key associated with `pk`
+    /// (strictly for transport PoP, never for Rhex record signatures).
+    pub fn sign_transport(&self, pk: &PublicKey, msg: &[u8]) -> Result<[u8; 64]> {
         if !self.has_iroh_pk(pk) && !self.keys.iter().any(|c| *c == *pk.as_bytes()) {
             return Err(anyhow::anyhow!("Key not found"));
         }
         let key = self.disk_get(pk)?;
-        Ok(key.sign(msg))
+        key.sign_transport(msg)
     }
 
-    /// Signs `msg` using Falcon-512 when available, or Ed25519 otherwise,
-    /// looked up by 10-byte `SigilID` via `KeyBackend`.
+    /// Signs `msg` using Falcon-512, looked up by 10-byte `SigilID` via `KeyBackend`.
     pub fn sign_agile_sigil(&self, sigil: &[u8; 10], msg: &[u8]) -> Result<(bool, Vec<u8>, Vec<u8>)> {
         if !self.has_sigil(sigil) {
             return Err(anyhow::anyhow!("SigilID not found in Enclave"));
@@ -345,7 +371,7 @@ impl Enclave {
         self.backend.sign_agile_sigil(sigil, self.sigils.get(sigil), msg)
     }
 
-    /// Signs `msg` with the key associated with an Iroh `EndpointId` (`PublicKey`).
+    /// Signs `msg` with the Falcon-512 key associated with a derived Iroh `EndpointId` (`PublicKey`).
     pub fn sign_agile(&self, pk: &PublicKey, msg: &[u8]) -> Result<(bool, Vec<u8>, Vec<u8>)> {
         if let Some(sigil) = self.endpoints.get(pk.as_bytes()) {
             return self.sign_agile_sigil(sigil, msg);
@@ -417,25 +443,6 @@ impl Enclave {
         Ok(key.pretty_format(show_sk))
     }
 
-    /// Imports a legacy Ed25519 `SecretKey` into the enclave under its lowercase `SigilID` filename.
-    pub fn import(
-        &mut self,
-        sk: &SecretKey,
-        name: &Option<String>,
-        time: &Option<u64>,
-        expires: &Option<u64>,
-    ) -> Result<Key> {
-        let instanced = match time {
-            Some(t) => KeyInstanced::Imported(*t),
-            None => KeyInstanced::Unknown,
-        };
-        let key = Key::new(sk, name, &instanced, expires);
-        let sigil = key.sigil_bytes();
-        self.disk_put_key(&key)?;
-        self.record_in_memory(sigil, key.pk);
-        Ok(key)
-    }
-
     /// Imports a Falcon-512 keypair (deriving the Iroh transport key) under its lowercase `SigilID` filename.
     pub fn import_falcon(
         &mut self,
@@ -500,11 +507,9 @@ mod tests {
         let generated = enc.generate(Some("mobile".to_string()), None, None).unwrap();
         let sigil = generated.sigil_bytes();
 
-        // File on disk must start with LKENC1 magic, not plaintext CBOR
         let on_disk = fs::read(dir.join(Enclave::sigil_filename(&sigil))).unwrap();
         assert!(on_disk.starts_with(ENC_KEY_MAGIC));
 
-        // Reload with same wrapping key succeeds and signs with Falcon-512
         let mut reloaded = Enclave::new_sealed(Some(&path_str), wrapping_key);
         reloaded.populate().unwrap();
         assert!(reloaded.has_sigil(&sigil));
@@ -512,7 +517,6 @@ mod tests {
         assert!(is_pq);
         assert!(!sig.is_empty());
 
-        // Reload without wrapping key fails cleanly
         let mut unsealed = Enclave::new(Some(&path_str));
         assert!(unsealed.populate().is_err());
 

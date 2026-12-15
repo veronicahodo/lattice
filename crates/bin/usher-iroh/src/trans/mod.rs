@@ -1,3 +1,4 @@
+use lattice::util::log;
 use std::collections::HashSet;
 
 use anyhow::{Result, bail};
@@ -20,7 +21,7 @@ use transform::{
     registry::TransformRegistry,
 };
 
-use crate::{config::UsherIrohConfig, log};
+use crate::{config::UsherIrohConfig};
 
 fn rt_matches(pattern: &str, rt: &str) -> bool {
     if pattern == "*" || pattern == rt {

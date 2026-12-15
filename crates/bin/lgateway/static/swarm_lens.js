@@ -360,7 +360,8 @@
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3500);
     try {
-      const resp = await fetch("/append", {
+      const tracked = global.LGateway?.Shell?.trackedFetch;
+      const reqOpts = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,
@@ -376,7 +377,10 @@
           },
           request_type: 0,
         }),
-      });
+      };
+      const resp = tracked
+        ? await tracked("POST", "/append", reqOpts, { rawResponse: true })
+        : await fetch("/append", reqOpts);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const liveResp = await resp.json();
       const live = liveResp?.payload?.[0]?.data_view?.json || {};

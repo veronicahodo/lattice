@@ -1,9 +1,10 @@
+use lattice::util::log;
 use std::{
     collections::HashMap,
     fmt,
     io::SeekFrom,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use anyhow::{Result, bail};
@@ -19,7 +20,7 @@ use iroh::{
 use lattice::{Rhex, rhex::{check::CheckStatus, signature::RhexSignatureType}};
 use tokio::{io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt}, sync::Semaphore};
 
-use crate::{config::UsherIrohConfig, log, server::appstate::AppState, usher::{check_delay, record_delay}};
+use crate::{config::UsherIrohConfig, server::appstate::AppState, usher::{check_delay, record_delay}};
 
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 const MAX_BLOB_STREAMS_PER_CONN: usize = 64;
@@ -68,13 +69,6 @@ impl ProtocolHandler for BlobHandler {
     }
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 async fn is_scope_usher(appstate: &AppState, scope_name: &str, pk: &PublicKey, now_gt: u64) -> bool {
     let lattice = appstate.lattice.read().await;
     let Some(scope) = lattice.scopes.get(scope_name) else {
@@ -106,7 +100,6 @@ async fn authorize_blob_read(
     token_opt: Option<&BlobCapToken>,
     remote_pk: &PublicKey,
     now_gt: u64,
-    now_ms: u64,
 ) -> Result<Option<[u8; 32]>> {
     if is_scope_usher(appstate, scope_name, remote_pk, now_gt).await {
         return Ok(None);
@@ -114,7 +107,7 @@ async fn authorize_blob_read(
     let Some(token) = token_opt else {
         bail!("Unauthorized blob read: peer is not a scope usher and no BlobCapToken provided");
     };
-    token.verify(scope_name, hash, now_ms)?;
+    token.verify(scope_name, hash, now_gt)?;
     let issuer_pk = PublicKey::from_bytes(&token.claims.issued_by)?;
     if !is_scope_usher(appstate, scope_name, &issuer_pk, now_gt).await {
         bail!("BlobCapToken issuer is not an active usher for scope");
@@ -184,7 +177,7 @@ async fn handle_blob_stream(
         let _ = send.stopped().await;
         bail!("Blocked endpoint {}: {reason}", log::short_key(&remote_pk));
     }
-    let now_ms = now_unix_ms();
+    let now_ms = time::get_current_time();
 
     match req {
         BlobStreamRequest::Head {
@@ -205,7 +198,6 @@ async fn handle_blob_stream(
                 token.as_ref(),
                 &remote_pk,
                 now_gt,
-                now_ms,
             )
             .await
             {
@@ -263,7 +255,6 @@ async fn handle_blob_stream(
                 token.as_ref(),
                 &remote_pk,
                 now_gt,
-                now_ms,
             )
             .await
             {

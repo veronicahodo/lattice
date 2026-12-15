@@ -82,11 +82,6 @@ impl RhexData {
     }
 
     pub fn is_control_rt(rt: &str) -> bool {
-        rt.starts_with("lattice:")
-            || rt.starts_with("scope:")
-            || rt.starts_with("policy:")
-            || rt.starts_with("key:")
-            || rt.starts_with("usher:")
-            || rt.starts_with("alias:")
+        crate::rt::is_control_rt(rt)
     }
 }

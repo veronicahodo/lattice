@@ -1,3 +1,4 @@
+use lattice::util::log;
 use std::path::Path;
 
 use anyhow::Result;
@@ -7,7 +8,7 @@ use lattice::Lattice;
 use transform::registry::TransformRegistry;
 
 use crate::config::UsherIrohConfig;
-use crate::{log, server};
+use crate::{server};
 
 /// # init_resource<T, FInit, FLoad>(...)
 ///

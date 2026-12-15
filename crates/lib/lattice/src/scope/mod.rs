@@ -11,15 +11,12 @@ use rhex::rt_structs::{
 };
 
 pub mod append;
-pub mod build_from_genesis;
 pub mod check;
-pub mod from_chain;
 pub mod genesis;
 pub mod get_policy_at;
 pub mod handlers;
 pub mod manage;
 pub mod membership;
-pub mod process_key;
 pub mod ushers;
 pub mod validate;
 pub mod walk;

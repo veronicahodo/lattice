@@ -9,10 +9,18 @@ impl TransformRegistry {
     /// Mounts an instance of the transform into the interactions map
     ///
     pub fn mount(&mut self, mount: &String, descriptor: TransformDescriptor) -> Result<()> {
-        // format our main mounting string
+        // Format mount point using `.subscope`, `{scope}.subscope`, or `other.scope.{scope}` notation
         let mount_point = match descriptor.trigger.0.as_str() {
-            "*" => mount,
-            _ => &descriptor.trigger.0.replace("<mount>", &mount),
+            "*" => mount.clone(),
+            t if t.starts_with('.') => {
+                if mount.is_empty() {
+                    t.trim_start_matches('.').to_string()
+                } else {
+                    format!("{mount}{t}")
+                }
+            }
+            t if t.contains("{scope}") => t.replace("{scope}", mount),
+            t => t.to_string(),
         };
         // Mount the appropriate action set
         let triggers = self
@@ -22,7 +30,7 @@ impl TransformRegistry {
 
         // Insert our trigger
         let scope_entry = triggers
-            .entry(mount_point.clone())
+            .entry(mount_point)
             .or_insert(HashMap::new());
         let rt_entry = scope_entry
             .entry(descriptor.trigger.1.clone())

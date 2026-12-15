@@ -1,3 +1,4 @@
+use lattice::util::log;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use lattice::{
 };
 use tokio::sync::RwLock;
 
-use crate::{config::UsherIrohConfig, log, storage::StorageRuntime};
+use crate::{config::UsherIrohConfig, storage::StorageRuntime};
 
 #[derive(Debug, Clone, Default)]
 pub struct SwarmRegistry {

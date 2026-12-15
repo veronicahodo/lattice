@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::PublicKey;
-use lattice::{Lattice, Rhex, scope::Scope, usher};
+use lattice::{Lattice, Rhex, scope::Scope};
 use transform::registry::TransformRegistry;
 
 use crate::config::UsherIrohConfig;

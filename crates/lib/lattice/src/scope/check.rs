@@ -11,33 +11,7 @@ use rhex::{
 use crate::scope::Scope;
 
 impl Scope {
-    /// # check_same_scope
-    /// Checks to make sure this Rhex is for this Scope.
-    ///
-    /// Resolves a signature's `AgileKey` (either 10-byte SigilID or 32-byte raw key)
-    /// to its full `PublicKey`.
-    pub fn resolve_sig_pk(&self, sig: &rhex::signature::RhexSignature, rhex: &Rhex) -> Option<PublicKey> {
-        if sig.pk.key_bytes.len() == 32 {
-            return sig.pk.try_to_publickey().ok();
-        }
-        let sigil = sig.pk.sigil_id_bytes()?;
-        if let Some(pk) = self.sigil_keys.get(&sigil) {
-            return Some(*pk);
-        }
-        if sig.pk.matches_pk(&rhex.intent.usher) {
-            return Some(rhex.intent.usher);
-        }
-        for um in self.ushers.values() {
-            for pk in um.keys() {
-                if rhex::signature::sigil_bytes_for_pk(pk.as_bytes()) == sigil {
-                    return Some(*pk);
-                }
-            }
-        }
-        None
-    }
-
-    /// Resolves a signature's `AgileKey` (Ed25519 or Falcon-512, 10-byte SigilID or full inline key)
+    /// Resolves a signature's `AgileKey` (Falcon-512, 10-byte SigilID or full inline key)
     /// to `(signer_sigil, optional_endpoint_pk, full_verifying_key_bytes)`.
     pub fn resolve_sig_pk_and_bytes(
         &self,
@@ -45,11 +19,6 @@ impl Scope {
         rhex: &Rhex,
     ) -> Option<([u8; 10], Option<PublicKey>, Vec<u8>)> {
         match sig.pk.algo {
-            rhex::signature::RhexSigAlgo::Ed25519 => {
-                let pk = self.resolve_sig_pk(sig, rhex)?;
-                let sigil = rhex::signature::sigil_bytes_for_pk(pk.as_bytes());
-                Some((sigil, Some(pk), pk.as_bytes().to_vec()))
-            }
             rhex::signature::RhexSigAlgo::Falcon512 => {
                 let sigil = sig.pk.sigil_id_bytes()?;
                 if sig.pk.key_bytes.len() == 10 {
@@ -166,8 +135,11 @@ impl Scope {
     /// at this coordinate.
     ///    
     pub fn check_rt_access(&self, rhex: &Rhex) -> Result<CheckStatus> {
-        if self.name.is_empty() && self.head.is_none() && rhex.intent.rt == "lattice:genesis" {
-            return Ok(CheckStatus::Success);
+        if rhex.intent.rt == "lattice:genesis" {
+            if self.name.is_empty() && self.head.is_none() {
+                return Ok(CheckStatus::Success);
+            }
+            return Ok(CheckStatus::RtNotAllowed);
         }
         let time = time::get_current_time();
         let groups = self.member_of_at(&rhex.intent.author, &time)?;
@@ -406,6 +378,14 @@ impl Scope {
                     expected: "inline control data".to_string(),
                 })
             }
+            Ok(RhexData::Binary(bin)) if rhex.intent.rt == "scope:request" => {
+                if let Ok(req) = crate::rhex::rt_structs::scope::RtScopeRequest::from_slice(&bin)
+                    && !crate::scope::handlers::scope::action::is_direct_child_scope(&self.name, &req.scope)
+                {
+                    return Ok(CheckStatus::InvalidScope(req.scope));
+                }
+                Ok(CheckStatus::Success)
+            }
             Ok(_) => Ok(CheckStatus::Success),
             Err(status) => Ok(status),
         }
@@ -486,7 +466,7 @@ mod tests {
 
     #[test]
     fn nonce_replay_and_time_reversal_detected() {
-        let pk = PublicKey::from_bytes(&[7u8; 32]).unwrap();
+        let pk = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
         let mut scope = Scope::new(&"test".to_string(), &pk).unwrap();
         scope.updated = 500;
         let nonce = [42u8; 16];
@@ -520,7 +500,44 @@ mod tests {
         r.sigs.push(obs_sig.clone());
 
         assert!(obs_sig.validate_with_pq_bytes(&r.get_hash(Observer(obs_time)), &pk_bytes).unwrap());
-        let scope = Scope::new(&"test".to_string(), &PublicKey::from_bytes(&[7u8; 32]).unwrap()).unwrap();
+        let scope = Scope::new(&"test".to_string(), &iroh::SecretKey::from_bytes(&[7u8; 32]).public()).unwrap();
         assert!(scope.resolve_sig_pk_and_bytes(&obs_sig, &r).is_some());
+    }
+
+    #[test]
+    fn unknown_author_requires_full_inline_key() {
+        let usher_pk = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
+        let scope = Scope::new(&"test".to_string(), &usher_pk).unwrap();
+        let stranger = key::Key::generate(Some("stranger".to_string()), None, None);
+
+        let mut r = Rhex::new();
+        r.intent.scope = "test".to_string();
+        r.intent.rt = rhex::rt::RECORD_DATA.to_string();
+        r.intent.author = stranger.sigil_bytes();
+        r.intent.usher = usher_pk;
+        let h = r.get_hash(rhex::signature::RhexSignatureType::Author);
+        let (is_pq, pk_bytes, sig_bytes) = stranger.sign_agile(&h).unwrap();
+
+        // Short 10-byte SigilID only for an unregistered author must fail resolution
+        r.sigs = vec![rhex::signature::RhexSignature::from_agile_sigil(
+            is_pq,
+            &pk_bytes,
+            sig_bytes.clone(),
+            rhex::signature::RhexSignatureType::Author,
+        )];
+        assert!(scope.resolve_sig_pk_and_bytes(&r.sigs[0], &r).is_none());
+
+        // Full inline Falcon-512 key matching intent.author resolves and validates
+        r.sigs = vec![rhex::signature::RhexSignature::from_agile_inline(
+            is_pq,
+            pk_bytes.clone(),
+            sig_bytes,
+            rhex::signature::RhexSignatureType::Author,
+        )];
+        let resolved = scope.resolve_sig_pk_and_bytes(&r.sigs[0], &r);
+        assert!(resolved.is_some());
+        let (sigil, _, resolved_pk) = resolved.unwrap();
+        assert_eq!(sigil, stranger.sigil_bytes());
+        assert!(r.sigs[0].validate_with_pq_bytes(&h, &resolved_pk).unwrap());
     }
 }

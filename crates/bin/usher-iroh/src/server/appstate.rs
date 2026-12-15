@@ -7,7 +7,7 @@ use lattice::{Lattice, usher::UsherMap};
 use transform::registry::TransformRegistry;
 
 use lattice::blobstore::BlobStore;
-use crate::{access::KeyAccessList, gossip::{GossipService, blob_sync::BlobSyncQueue}, storage::StorageRuntime, swarm::SwarmRegistry};
+use crate::{access::KeyAccessList, gossip::{GossipService, blob_sync::BlobSyncQueue, rate_limit::ScopeRateLimiter}, storage::StorageRuntime, swarm::SwarmRegistry};
 
 pub type DelayTracker = Arc<RwLock<HashMap<(String, [u8; 10], String), u64>>>;
 
@@ -25,4 +25,5 @@ pub struct AppState {
     pub blob_store: Arc<RwLock<BlobStore>>,
     pub blob_sync: BlobSyncQueue,
     pub access_list: Arc<RwLock<KeyAccessList>>,
+    pub scope_rate_limiter: Arc<RwLock<ScopeRateLimiter>>,
 }

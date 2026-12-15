@@ -10,6 +10,13 @@
   let nextUid = 1;
   const uid = () => `blk_${nextUid++}`;
 
+  function normalizeLensBind(raw) {
+    const s = (raw || "").trim();
+    if (!s) return "";
+    if (s.includes("::")) return s;
+    return `::${s}`;
+  }
+
   const PALETTE = [
     { group: "Containers", type: "panel", label: "Panel", icon: "layout", defaults: { kind: "panel", label: "New Panel", icon: "layers", dense: false, collapsible: true, collapsed: false, children: [] } },
     { group: "Containers", type: "tabs", label: "Tabs Group", icon: "columns", defaults: { kind: "tabs", label: "Tabs", children: [{ uid: uid(), kind: "panel", label: "Tab 1", icon: "rhex", children: [] }] } },
@@ -79,7 +86,7 @@
       widgetType: wType,
       label: entry.label || entry.bind || "Control",
       icon: entry.icon || w.icon || "",
-      bind: entry.bind || (entry.scope ? `${entry.scope}::` : ""),
+      bind: entry.bind ? (entry.scope && !String(entry.bind).includes("::") ? `${entry.scope}::${entry.bind}` : normalizeLensBind(entry.bind)) : (entry.scope ? `${entry.scope}::` : ""),
       width: entry.width || w.width || "quarter",
       default_value: entry.default_value,
       tone: entry.tone || w.tone || "normal",
@@ -249,7 +256,7 @@
     }
 
     return {
-      ...(node.bind ? { bind: node.bind } : {}),
+      ...(node.bind ? { bind: normalizeLensBind(node.bind) } : {}),
       label: node.label || "Control",
       ...(node.icon ? { icon: node.icon } : {}),
       width: node.width || "quarter",
@@ -458,7 +465,7 @@
       n.dense = Boolean(document.getElementById("cfgDense")?.checked);
       n.collapsed = Boolean(document.getElementById("cfgCollapsed")?.checked);
     } else if (n.kind === "control") {
-      n.bind = document.getElementById("cfgBind")?.value.trim() ?? n.bind;
+      n.bind = normalizeLensBind(document.getElementById("cfgBind")?.value ?? n.bind);
       n.width = document.getElementById("cfgWidth")?.value ?? n.width;
       const rawDef = document.getElementById("cfgDefault")?.value ?? "";
       try {

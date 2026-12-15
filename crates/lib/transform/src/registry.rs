@@ -18,18 +18,24 @@ pub type Triggers = HashMap<DescriptorAction, Mountings>;
 pub struct TransformRegistry {
     pub engine: Engine,
     pub exec_config: TransformExecConfig,
+    pub cache_dir: PathBuf,
     pub registry: Registry,
     pub triggers: Triggers,
 }
 
 impl TransformRegistry {
     pub fn new() -> Self {
+        Self::with_cache_dir("./trans_cache")
+    }
+
+    pub fn with_cache_dir(cache_dir: impl Into<PathBuf>) -> Self {
         let mut wasm_cfg = WasmConfig::new();
         wasm_cfg.consume_fuel(true);
         let engine = Engine::new(&wasm_cfg).expect("valid wasmtime Engine config");
         Self {
             engine,
             exec_config: TransformExecConfig::default(),
+            cache_dir: cache_dir.into(),
             registry: HashMap::new(),
             triggers: HashMap::new(),
         }
@@ -62,9 +68,9 @@ impl TransformRegistry {
             return Ok(hash_bytes);
         }
 
-        let cache_path = PathBuf::from(format!("./trans_cache/{}.wasm", hex::encode(hash_bytes)));
+        let cache_path = self.cache_dir.join(format!("{}.wasm", hex::encode(hash_bytes)));
         if !cache_path.exists() {
-            fs::create_dir_all("./trans_cache/")?;
+            fs::create_dir_all(&self.cache_dir)?;
             fs::write(&cache_path, binary)?;
         }
 

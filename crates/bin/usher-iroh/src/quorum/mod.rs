@@ -36,7 +36,7 @@ pub fn sign_as_quorum(
     };
 
     let is_open_genesis =
-        scope.name.is_empty() && scope.head.is_none() && intent.rt == "lattice:genesis";
+        scope.name.is_empty() && scope.head.is_none() && intent.rt == "lattice:genesis" && &intent.usher == address;
     let is_quorum_member = is_open_genesis
         || scope
             .usher_index_at(time)

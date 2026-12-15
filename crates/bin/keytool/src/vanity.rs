@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -6,14 +5,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 
-const CROCKFORD_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 pub fn vanity(
     sigil_prefix: String,
     name: Option<String>,
     time: Option<u64>,
     expires: Option<u64>,
     enclave_dir: String,
+    wrapping_key: Option<[u8; 32]>,
 ) -> Result<()> {
     let clean_prefix: String = sigil_prefix
         .trim()
@@ -27,14 +25,13 @@ pub fn vanity(
     if clean_prefix.len() > 16 {
         bail!("SigilID is only 16 Crockford base32 characters long");
     }
-    for ch in clean_prefix.chars() {
-        if !CROCKFORD_ALPHABET.contains(ch) {
-            bail!(
-                "Invalid Crockford base32 character '{}' in prefix '{}' (I, L, O, U are excluded; use 1 for I/L and 0 for O)",
-                ch,
-                sigil_prefix
-            );
-        }
+    // Pad to 16 chars so base32::decode validates every character against Crockford Base32.
+    let padded_check = format!("{clean_prefix:0<16}");
+    if base32::decode(base32::Alphabet::Crockford, &padded_check).is_none() {
+        bail!(
+            "Invalid Crockford base32 prefix '{}' (I, L, O, U are excluded; use 1 for I/L and 0 for O)",
+            sigil_prefix
+        );
     }
 
     let threads = std::thread::available_parallelism()
@@ -115,14 +112,13 @@ pub fn vanity(
             "Found Sigil ID: 💠{} after {} attempts in {:.1}s ({:.0} keys/s)",
             sigil_id, total, elapsed, rate
         );
-        fs::create_dir_all(&enclave_dir)?;
-        let out_path = format!(
-            "{}/{}",
+        let enclave = crate::open_enclave(&enclave_dir, wrapping_key);
+        enclave.disk_put_key(&key)?;
+        println!(
+            "Wrote key to {}/{}",
             enclave_dir,
             key::enclave::Enclave::sigil_filename(&key.sigil_bytes())
         );
-        println!("Writing key to {}", out_path);
-        fs::write(out_path, key.to_vec()?)?;
     }
 
     Ok(())

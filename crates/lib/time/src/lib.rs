@@ -3,10 +3,11 @@ use std::sync::OnceLock;
 /// The Global Reference Epoch (Unix MS)
 static GLOBAL_ZERO_MS: OnceLock<i64> = OnceLock::new();
 
-/// Denomiator derive from the length of a sidereal day.
-/// (86164090.5308 ms * 10^11 . 10^9 ticks)
-const SIDEREAL_SCALE_NUMERATOR: u128 = 1_000_000_000;
-const SIDEREAL_SCALE_DENOMINATOR: u128 = 86_164_090;
+/// Numerator/denominator derived from the exact sidereal day (86,164,090.5308 ms)
+/// scaled by 10^4 so integer division yields 1,000,000,000 micromarks per Turn:
+/// (delta_ms * 10^13) / 861,640,905,308.
+const SIDEREAL_SCALE_NUMERATOR: u128 = 10_000_000_000_000;
+const SIDEREAL_SCALE_DENOMINATOR: u128 = 861_640_905_308;
 
 pub fn set_global_genesis(ms: i64) -> Result<(), i64> {
     GLOBAL_ZERO_MS.set(ms)
@@ -33,8 +34,8 @@ impl MicroMarks for i64 {
 
         let delta_ms = (*self - epoch) as u128;
 
-        // Formula: (ms * 10^11) / 8,616,409
-        // This yields exactly 1,000,000,000 micromarks per 86,164,090.5308ms.
+        // Formula: (delta_ms * 10^13) / 861,640,905,308
+        // Yields exactly 1,000,000,000 micromarks per 86,164,090.5308 ms.
         let micromarks = (delta_ms * SIDEREAL_SCALE_NUMERATOR) / SIDEREAL_SCALE_DENOMINATOR;
 
         micromarks as u64

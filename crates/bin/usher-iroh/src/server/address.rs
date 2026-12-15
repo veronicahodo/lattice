@@ -27,3 +27,16 @@ pub fn get_addresses(array: Vec<&SocketAddr>) -> String {
 
     output.concat()
 }
+
+pub fn socket_addrs_to_ip_bytes<'a>(addrs: impl Iterator<Item = &'a SocketAddr>) -> Vec<([u8; 16], u16)> {
+    addrs
+        .map(|a| match a {
+            SocketAddr::V4(add) => {
+                let b = add.ip().octets();
+                let bytes = [b[0], b[1], b[2], b[3], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                (bytes, add.port())
+            }
+            SocketAddr::V6(add) => (add.ip().octets(), add.port()),
+        })
+        .collect()
+}

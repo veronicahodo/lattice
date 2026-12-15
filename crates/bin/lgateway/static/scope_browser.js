@@ -112,9 +112,12 @@
   function getRtIcon(rt) {
     const lower = (rt || "").toLowerCase();
     if (lower.includes("genesis")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2"/><circle cx="12" cy="12" r="3"/></svg>`;
+    if (lower === "scope:create") return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
+    if (lower === "usher:assign" || lower === "usher:dismiss" || lower.startsWith("usher:")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`;
     if (lower.includes("membership") || lower.includes("key") || lower.includes("grant")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`;
     if (lower.includes("policy") || lower.includes("vote") || lower.includes("quorum")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg>`;
-    if (lower.includes("lens")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>`;
+    if (lower.startsWith("lens:") || lower.includes("lens")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
+    if (lower.startsWith("comms:")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`;
     if (lower.includes("value")) return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`;
     return `<svg class="w-5 h-5" style="color:var(--lg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
   }
@@ -140,13 +143,13 @@
   function buildTimeSteps(items, rtFilterTerms = []) {
     const ordered = [...(items || [])].sort((a, b) => (a.context?.at || 0) - (b.context?.at || 0));
     const hasFilter = Array.isArray(rtFilterTerms) && rtFilterTerms.length > 0;
-    const valueItems = ordered.filter((i) => i.intent?.rt === "value:set");
-    const source = hasFilter ? ordered : (valueItems.length >= 2 ? valueItems : ordered);
-    return source.map((item) => ({
+    const isKeyRt = (rt) =>
+      rt === "value:set" || rt === "lattice:genesis" || rt === "scope:genesis" || rt === "record:data" || rt === "comms:request" || rt === "comms:error";
+    return ordered.map((item) => ({
       at: item.context?.at || 0,
       tick: Array.isArray(item.context?.s) && item.context.s.length >= 2 ? item.context.s[1] : undefined,
       rt: item.intent?.rt || "record",
-      keyframe: hasFilter ? matchesRtFilter(item.intent?.rt, rtFilterTerms) : true,
+      keyframe: hasFilter ? matchesRtFilter(item.intent?.rt, rtFilterTerms) : isKeyRt(item.intent?.rt),
     }));
   }
 
@@ -489,16 +492,16 @@
     }
     const matchesFilter = (rt) => !rtFilterTerms.length || rtFilterTerms.some((t) => (rt || "").toLowerCase().includes(t));
     const grid = document.createElement("div");
-    grid.className = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5";
+    grid.className = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5";
 
     items.forEach((item, idx) => {
       const isMatch = matchesFilter(item.intent?.rt);
       const isFuture = cutoffAt !== null && (item.context?.at || 0) > cutoffAt;
-      const dimCls = isFuture ? "opacity-20" : isMatch ? "" : "opacity-30";
+      const dimCls = isFuture || !isMatch ? "opacity-30" : "";
 
       if (expandedIndices.has(idx)) {
         const card = document.createElement("article");
-        card.className = `lg-surface-alt sm:col-span-2 lg:col-span-3 xl:col-span-4 p-4 space-y-3 rhex-explode ${dimCls}`;
+        card.className = `lg-surface-alt col-span-full p-4 space-y-3 rhex-explode ${dimCls}`;
         card.style.borderColor = isFuture ? "var(--lg-border)" : "var(--lg-accent)";
         const sigHtml = UI.drawSigTree(item.sigs);
         if (item.intent?.rt === "lattice:genesis") {
@@ -554,7 +557,7 @@
       } else if (!isMatch || isFuture) {
         const mini = document.createElement("button");
         mini.type = "button";
-        mini.className = `lg-tile p-2 flex items-center gap-2 ${isFuture ? "opacity-20" : "opacity-25"} hover:opacity-70 cursor-pointer`;
+        mini.className = `lg-tile p-2 flex items-center gap-2 opacity-30 hover:opacity-75 cursor-pointer`;
         mini.innerHTML = `<div class="shrink-0">${getRtIcon(item.intent.rt)}</div><span class="text-[11px] mono truncate">${item.intent.rt}</span>`;
         mini.addEventListener("click", () => onToggleIdx(idx, true));
         grid.appendChild(mini);
@@ -1211,7 +1214,45 @@
     drawPinnedViews();
   }
 
-  async function openScope(scope, identifiers = []) {
+  function normalizeScopeChain(items) {
+    if (!Array.isArray(items) || !items.length) return [];
+    let startIdx = 0;
+    for (let i = 0; i < items.length; i++) {
+      const rt = items[i]?.intent?.rt;
+      if (rt === "lattice:genesis" || rt === "scope:genesis") {
+        startIdx = i;
+      }
+    }
+    const sliced = items.slice(startIdx);
+    const seen = new Set();
+    const out = [];
+    for (const item of sliced) {
+      const curr = item?.curr;
+      if (curr) {
+        if (seen.has(curr)) continue;
+        seen.add(curr);
+      }
+      out.push(item);
+    }
+    return out;
+  }
+
+  function clearAllScopeCaches() {
+    sbState.scopeCache.clear();
+    global.LGateway?.Shell?.clearLocalLogChain?.();
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith("lg_scope_cache::") || k.startsWith("lg_lineage_") || k === "lg_local_log_scope")) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (_) {}
+  }
+
+  async function openScope(scope, identifiers = [], opts = {}) {
     const Shell = global.LGateway.Shell;
     const cleanScope = (scope || "").trim();
     if (Shell.state.activeTab === "scope") Shell.setAddressBar?.(cleanScope);
@@ -1273,10 +1314,39 @@
 
     setScopeLoading(true, cleanScope);
     try {
+      if (cleanScope === "-log-") {
+        const items = Shell.getLocalLogChain ? Shell.getLocalLogChain() : [];
+        const steps = buildTimeSteps(items);
+        sbState.active.loadError = null;
+        sbState.active.editingLens = false;
+        document.getElementById("lensInlineEditor")?.classList.add("hidden");
+        sbState.active.scope = "-log-";
+        sbState.active.browsingKey = Shell.state.browsingKey || "";
+        sbState.active.items = items;
+        sbState.active.summary = `Local comms log (${items.length} request${items.length === 1 ? "" : "s"})`;
+        sbState.active.expandedIndices.clear();
+        sbState.active.linkedStatus = {};
+        sbState.active.lens = null;
+        sbState.active.hasDefaultLens = false;
+        sbState.active.lensOverride = false;
+        sbState.active.viewMode = "chain";
+        sbState.active.lineage = null;
+        sbState.active.timeSteps = steps;
+        sbState.active.selectedStepIdx = steps.length ? steps.length - 1 : -1;
+        sbState.active.tabState = {};
+        syncActiveControlsFromState();
+        drawTimelineBar();
+        drawActiveChain();
+        drawActiveData();
+        drawActiveLens();
+        drawScopeActionBar();
+        return;
+      }
       const asKey = Shell.state.browsingKey || null;
       const scopeSlug = encodeURIComponent(cleanScope || "-root-");
       const cacheKey = `${cleanScope || "-root-"}::${asKey || ""}`;
-      const cached = !identifiers.length ? readPersistedScopeCache(cacheKey) : null;
+      const forceRefresh = Boolean(opts && opts.forceRefresh);
+      const cached = !identifiers.length && !forceRefresh ? readPersistedScopeCache(cacheKey) : null;
 
       let items = [];
       let responseSummary = "";
@@ -1288,10 +1358,16 @@
           headResp = await Shell.apiPost(`/scope/${scopeSlug}/head`, { scope: cleanScope, as_key: asKey });
         } catch (_) {}
 
-        if (headResp && headResp.status === 0 && headResp.head === cached.head) {
-          items = cached.items;
+        const normalizedCached = normalizeScopeChain(cached.items);
+        if (headResp && headResp.status === 0 && headResp.head === cached.head && normalizedCached.length === cached.items.length) {
+          items = normalizedCached;
           resolvedHead = cached.head;
           responseSummary = `Scope '${cleanScope}': ${items.length} record(s) (cached @ head)`;
+        } else if (headResp && headResp.status === 0 && !headResp.head) {
+          const full = await Shell.apiPost(`/scope/${scopeSlug}`, { scope: cleanScope, identifiers: [], as_key: asKey });
+          items = full.rhex || [];
+          responseSummary = full.response || `lattice://${cleanScope || "-root-"}`;
+          resolvedHead = items[items.length - 1]?.curr || null;
         } else {
           const delta = await Shell.apiPost(`/scope/${scopeSlug}`, {
             scope: cleanScope,
@@ -1299,16 +1375,20 @@
             as_key: asKey,
           });
           const newItems = delta.rhex || [];
-          if (newItems.length > 0 && newItems[0].intent?.prev && newItems[0].intent.prev !== cached.head) {
-            Shell.showToast("Warning: cached history mismatch — upstream scope changed without matching local head!", "error");
+          const hasGenesisInDelta = newItems.some((r) => r?.intent?.rt === "lattice:genesis" || r?.intent?.rt === "scope:genesis");
+          const validDelta =
+            newItems.length > 0 &&
+            !hasGenesisInDelta &&
+            newItems[0]?.intent?.prev === cached.head;
+          if (!validDelta && (newItems.length > 0 || (headResp && headResp.status === 0 && headResp.head && headResp.head !== cached.head))) {
             const full = await Shell.apiPost(`/scope/${scopeSlug}`, { scope: cleanScope, identifiers: [], as_key: asKey });
-            items = full.rhex || [];
+            items = normalizeScopeChain(full.rhex || []);
             responseSummary = full.response || `lattice://${cleanScope || "-root-"}`;
           } else {
-            items = [...cached.items, ...newItems];
+            items = normalizeScopeChain([...cached.items, ...newItems]);
             responseSummary = `Scope '${cleanScope}': ${items.length} record(s) (+${newItems.length} new)`;
           }
-          resolvedHead = headResp?.head || items[items.length - 1]?.curr || cached.head;
+          resolvedHead = headResp?.head || items[items.length - 1]?.curr || null;
         }
       } else {
         const data = await Shell.apiPost(`/scope/${scopeSlug}`, {
@@ -1316,7 +1396,7 @@
           identifiers,
           as_key: asKey,
         });
-        items = data.rhex || [];
+        items = normalizeScopeChain(data.rhex || []);
         responseSummary = data.response || `lattice://${cleanScope || "-root-"}`;
         resolvedHead = items[items.length - 1]?.curr || null;
       }
@@ -1747,6 +1827,7 @@
   global.LGateway = global.LGateway || {};
   global.LGateway.ScopeBrowser = {
     openScope,
+    clearCache: clearAllScopeCaches,
     getCurrentScope: () => sbState.active.scope,
     tackCurrentView,
     setTimeStep,

@@ -220,8 +220,8 @@ impl Lattice {
         out
     }
 
-    /// Verifies `data_hash` and `curr` hash on each proof `Rhex` record and pins the
-    /// extracted `PinnedScopeAnchor`s into `self.lineage_proofs` for offline verification.
+    /// Verifies `data_hash`, `curr` hash, and cryptographic `Author`/`Usher` Falcon-512
+    /// signatures on each proof `Rhex` record before pinning into `self.lineage_proofs`.
     pub fn pin_lineage_proof_records(&mut self, records: &[Rhex]) -> Result<usize> {
         let mut pinned = 0usize;
         for r in records {
@@ -231,9 +231,42 @@ impl Lattice {
             if r.check_curr_hash()? != CheckStatus::Success {
                 bail!("Proof record {} failed curr_hash check", r.intent.rt);
             }
+            if r.context.is_none() {
+                bail!("Proof record {} missing context", r.intent.rt);
+            }
             let curr = r
                 .curr
                 .ok_or_else(|| anyhow::anyhow!("Proof record {} missing curr hash", r.intent.rt))?;
+            let mut has_valid_author = false;
+            let mut has_valid_usher = false;
+            for sig in &r.sigs {
+                if sig.pk.key_bytes.len() <= 10 {
+                    continue;
+                }
+                let ok = sig
+                    .validate_with_pq_bytes(&r.get_hash(sig.t), &sig.pk.key_bytes)
+                    .unwrap_or(false);
+                if !ok {
+                    bail!("Proof record {} has invalid {:?} signature", r.intent.rt, sig.t);
+                }
+                match sig.t {
+                    crate::scope::rhex::signature::RhexSignatureType::Author => {
+                        if sig.pk.sigil_id_bytes() == Some(r.intent.author) {
+                            has_valid_author = true;
+                        }
+                    }
+                    crate::scope::rhex::signature::RhexSignatureType::Usher => {
+                        has_valid_usher = true;
+                    }
+                    _ => {}
+                }
+            }
+            if !has_valid_author || !has_valid_usher {
+                bail!(
+                    "Proof record {} missing valid inline Author or Usher signature",
+                    r.intent.rt
+                );
+            }
             let entry = self
                 .lineage_proofs
                 .entry(r.intent.scope.clone())
@@ -304,28 +337,39 @@ mod tests {
         rhex::{context::RhexContext, intent::RhexIntent},
     };
 
-    fn finalize_rec(mut r: Rhex) -> Rhex {
-        let iroh = r.to_iroh().unwrap();
-        let h = iroh.to_hash().unwrap();
-        r.curr = Some(*h.as_bytes());
+    fn sign_and_finalize(mut r: Rhex, author: &key::Key, usher: &key::Key) -> Rhex {
+        use crate::scope::rhex::signature::{RhexSignature, RhexSignatureType};
+        r.intent.author = author.sigil_bytes();
+        r.intent.usher = usher.pk.expect("generated key has iroh pk");
+        let ah = r.get_hash(RhexSignatureType::Author);
+        let (a_pq, a_pk, a_sig) = author.sign_agile(&ah).unwrap();
+        r.sigs.push(RhexSignature::from_agile_inline(a_pq, a_pk, a_sig, RhexSignatureType::Author));
+
+        let uh = r.get_hash(RhexSignatureType::Usher);
+        let (u_pq, u_pk, u_sig) = usher.sign_agile(&uh).unwrap();
+        r.sigs.push(RhexSignature::from_agile_inline(u_pq, u_pk, u_sig, RhexSignatureType::Usher));
+
+        r.finalize().unwrap();
         r
     }
 
     #[test]
     fn partial_node_verifies_leaf_lineage_with_pinned_proofs_only() {
-        let pk = iroh::PublicKey::from_bytes(&[9u8; 32]).unwrap();
+        let author = key::Key::generate(Some("author".to_string()), None, None);
+        let usher = key::Key::generate(Some("usher".to_string()), None, None);
+        let pk = usher.pk.expect("generated key has iroh pk");
 
         // 1. Build root `lattice:genesis` record
         let mut root_gen = Rhex::new();
         root_gen.intent.scope = "".to_string();
         root_gen.intent.rt = "lattice:genesis".to_string();
         root_gen.context = Some(RhexContext { at: 100, s: None });
-        let root_gen = finalize_rec(root_gen);
+        let root_gen = sign_and_finalize(root_gen, &author, &usher);
 
-        // 2. Build `scope:create` in root (`""`) for `"org.leaf"` at `at = 200`
+        // 2. Build `scope:create` in root (`""`) for `"org"` at `at = 200`
         let sc = RtScopeCreate {
             scope: "org".to_string(),
-            creator: [1u8; 10],
+            creator: author.sigil_bytes(),
             ushers: vec![pk],
         };
         let sc_data = RhexData::Binary(sc.to_vec().unwrap());
@@ -333,13 +377,16 @@ mod tests {
         sc_intent.scope = "".to_string();
         sc_intent.rt = "scope:create".to_string();
         sc_intent.data_hash = Some(sc_data.get_data_hash());
-        let mut sc_rhex = Rhex::build_with(
-            &sc_intent,
-            &Some(RhexContext { at: 200, s: None }),
-            &vec![],
-            &Some(sc_data.to_vec().unwrap()),
+        let sc_rhex = sign_and_finalize(
+            Rhex::build_with(
+                &sc_intent,
+                &Some(RhexContext { at: 200, s: None }),
+                &vec![],
+                &Some(sc_data.to_vec().unwrap()),
+            ),
+            &author,
+            &usher,
         );
-        sc_rhex = finalize_rec(sc_rhex);
 
         // 3. Build `org` `scope:genesis` -> `scope:create` for `"org.leaf"`
         let org_gen_payload = RtScopeGenesis {
@@ -352,16 +399,20 @@ mod tests {
         org_gen_intent.scope = "org".to_string();
         org_gen_intent.rt = "scope:genesis".to_string();
         org_gen_intent.data_hash = Some(org_gen_data.get_data_hash());
-        let org_gen_rhex = finalize_rec(Rhex::build_with(
-            &org_gen_intent,
-            &Some(RhexContext { at: 210, s: None }),
-            &vec![],
-            &Some(org_gen_data.to_vec().unwrap()),
-        ));
+        let org_gen_rhex = sign_and_finalize(
+            Rhex::build_with(
+                &org_gen_intent,
+                &Some(RhexContext { at: 210, s: None }),
+                &vec![],
+                &Some(org_gen_data.to_vec().unwrap()),
+            ),
+            &author,
+            &usher,
+        );
 
         let leaf_sc = RtScopeCreate {
             scope: "org.leaf".to_string(),
-            creator: [1u8; 10],
+            creator: author.sigil_bytes(),
             ushers: vec![pk],
         };
         let leaf_sc_data = RhexData::Binary(leaf_sc.to_vec().unwrap());
@@ -369,12 +420,16 @@ mod tests {
         leaf_sc_intent.scope = "org".to_string();
         leaf_sc_intent.rt = "scope:create".to_string();
         leaf_sc_intent.data_hash = Some(leaf_sc_data.get_data_hash());
-        let leaf_sc_rhex = finalize_rec(Rhex::build_with(
-            &leaf_sc_intent,
-            &Some(RhexContext { at: 300, s: None }),
-            &vec![],
-            &Some(leaf_sc_data.to_vec().unwrap()),
-        ));
+        let leaf_sc_rhex = sign_and_finalize(
+            Rhex::build_with(
+                &leaf_sc_intent,
+                &Some(RhexContext { at: 300, s: None }),
+                &vec![],
+                &Some(leaf_sc_data.to_vec().unwrap()),
+            ),
+            &author,
+            &usher,
+        );
 
         // 4. Partial node ONLY has `org.leaf` in `lattice.scopes` (zero ancestor Scopes!)
         let mut partial = Lattice::new();
@@ -398,5 +453,23 @@ mod tests {
         let report = partial.verify_lineage_cached("org.leaf");
         assert!(report.verified, "Expected verified lineage, got {:?}", report.error);
         assert_eq!(report.hops.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use super::*;
+    use crate::scope::rhex::context::RhexContext;
+
+    #[test]
+    fn unsigned_lineage_proof_is_rejected() {
+        let mut fake = Rhex::new();
+        fake.intent.scope = "".to_string();
+        fake.intent.rt = "lattice:genesis".to_string();
+        fake.context = Some(RhexContext { at: 100, s: None });
+        fake.finalize().unwrap();
+
+        let mut lattice = Lattice::new();
+        assert!(lattice.pin_lineage_proof_records(&[fake]).is_err());
     }
 }

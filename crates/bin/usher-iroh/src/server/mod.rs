@@ -1,10 +1,11 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lattice::iam::{IAm, location::IAmLocation};
 use iroh::{Endpoint, PublicKey, endpoint::presets::N0};
-use lattice::usher::{self, Usher, UsherMap, location::UsherLocation, map};
+use lattice::usher::{Usher, UsherMap, location::UsherLocation, map};
+use lattice::util::log;
 use tokio::sync::RwLock;
 use transform::registry::TransformRegistry;
 
@@ -13,9 +14,8 @@ use crate::{
     bootstrap,
     config::UsherIrohConfig,
     gossip::GossipService,
-    log,
     server::{
-        address::get_addresses,
+        address::{get_addresses, socket_addrs_to_ip_bytes},
         appstate::AppState,
         connection::RhexHandler,
         init::{init_enclave, init_lattice, init_resource},
@@ -105,25 +105,8 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         .bind()
         .await?;
     let addr = endpoint.addr();
-    let mut ips = Vec::new();
     let addr_string = get_addresses(addr.ip_addrs().collect());
-    for a in addr.ip_addrs() {
-        ips.push(match a {
-            SocketAddr::V4(add) => {
-                let bytes = add.ip().octets();
-                let port = add.port();
-                let bytes = [
-                    bytes[0], bytes[1], bytes[2], bytes[3], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                ];
-                (bytes, port)
-            }
-            SocketAddr::V6(add) => {
-                let bytes = add.ip().octets();
-                let port = add.port();
-                (bytes, port)
-            }
-        });
-    }
+    let _ips = socket_addrs_to_ip_bytes(addr.ip_addrs());
     log::ok(
         "net",
         format!(
@@ -211,6 +194,7 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         blob_store,
         blob_sync,
         access_list: Arc::new(RwLock::new(KeyAccessList::load_or_default(&config.access_list))),
+        scope_rate_limiter: Arc::new(RwLock::new(crate::gossip::rate_limit::ScopeRateLimiter::new(config.rate_limits.clone()))),
     };
 
     let router = iroh::protocol::Router::builder(endpoint)

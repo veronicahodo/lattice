@@ -1,8 +1,9 @@
+use lattice::util::log;
 use anyhow::{Result, bail};
 use lattice::comms::chatter::{ChatterRequest, ChatterRequestType};
 use iroh::endpoint::{RecvStream, SendStream};
 
-use crate::{config::UsherIrohConfig, log, process, server::appstate::AppState};
+use crate::{config::UsherIrohConfig, process, server::appstate::AppState};
 
 /// Maximum number of `ChatterRequest` items allowed in a single RPC batch.
 pub const MAX_RPC_BATCH: usize = 64;
@@ -40,6 +41,9 @@ pub async fn process_stream(
             requests.len(),
             MAX_RPC_BATCH
         );
+    }
+    for req in &requests {
+        req.request.validate_stage_order()?;
     }
 
     let summary: Vec<String> = requests

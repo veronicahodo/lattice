@@ -102,7 +102,9 @@ impl SchemaSpec {
         match rd {
             RhexData::Binary(b) => cbor2::from_slice(&b)
                 .map_err(|e| anyhow!("Invalid CBOR SchemaSpec: {e}"))
-                .or_else(|_| serde_json::from_slice(&b).map_err(|e| anyhow!("Invalid SchemaSpec: {e}"))),
+                .or_else(|_| {
+                    serde_json::from_slice(&b).map_err(|e| anyhow!("Invalid SchemaSpec: {e}"))
+                }),
             RhexData::Json(b) => Ok(serde_json::from_slice(&b)?),
             _ => bail!("Expected Binary or Json RhexData for schema:set"),
         }
@@ -155,7 +157,8 @@ fn encode_field_value(f: &SchemaField, val: &Value) -> Result<Value> {
             let s = val
                 .as_str()
                 .ok_or_else(|| anyhow!("Field '{}' expects a SigilID string", f.name))?;
-            let bytes = parse_sigil_id(s).map_err(|e| anyhow!("Invalid SigilID in '{}': {e}", f.name))?;
+            let bytes =
+                parse_sigil_id(s).map_err(|e| anyhow!("Invalid SigilID in '{}': {e}", f.name))?;
             Ok(Value::Array(bytes.into_iter().map(|b| json!(b)).collect()))
         }
         WireCodec::Base64Url => {
@@ -320,10 +323,10 @@ mod tests {
         let WebFormItem::Panel(p) = &items[0] else {
             panic!("expected panel");
         };
-        let WebFormItem::Field(f_serial) = &p.items[0] else {
+        let WebFormItem::Field(f_serial) = &p.entries[0] else {
             panic!("expected field");
         };
-        let WebFormItem::Field(f_digest) = &p.items[1] else {
+        let WebFormItem::Field(f_digest) = &p.entries[1] else {
             panic!("expected field");
         };
         assert_eq!(f_serial.default_value, json!("SN-42"));

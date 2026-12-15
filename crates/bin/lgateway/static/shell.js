@@ -6,6 +6,62 @@
 (function (global) {
   const UI = global.LGatewayUI;
 
+  const LOCAL_LOG_STORAGE_KEY = "lg_local_log_scope";
+  const LOCAL_LOG_MAX = 200;
+
+  function sanitizeLocalLogChain(chain) {
+    const gTime = global.LGatewayTime;
+    const genesisMs = gTime?.getGenesisMs?.() || 0;
+    let changed = false;
+    const out = (chain || []).slice(-LOCAL_LOG_MAX).map((r) => {
+      const at = r?.context?.at;
+      const unixMs = r?.data_view?.json?.unix_ms;
+      if (typeof at === "number" && at >= 1700000000000 && at <= 2500000000000) {
+        changed = true;
+        const gtAt = genesisMs > 0 ? gTime.msToMicromarks(at) : 0;
+        return {
+          ...r,
+          context: { ...(r.context || {}), at: gtAt },
+          data_view: r.data_view?.json
+            ? { ...r.data_view, json: { ...r.data_view.json, unix_ms: unixMs || at, gt_at: gtAt } }
+            : r.data_view,
+        };
+      }
+      if (genesisMs > 0 && (!at || at === 0) && typeof unixMs === "number" && unixMs > 0) {
+        changed = true;
+        const gtAt = gTime.msToMicromarks(unixMs);
+        return {
+          ...r,
+          context: { ...(r.context || {}), at: gtAt },
+          data_view: r.data_view?.json
+            ? { ...r.data_view, json: { ...r.data_view.json, gt_at: gtAt } }
+            : r.data_view,
+        };
+      }
+      return r;
+    });
+    if (changed) persistLocalLogChain(out);
+    return out;
+  }
+
+  function loadLocalLogChain() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOCAL_LOG_STORAGE_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      return sanitizeLocalLogChain(raw);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function persistLocalLogChain(chain) {
+    try {
+      localStorage.setItem(LOCAL_LOG_STORAGE_KEY, JSON.stringify(chain.slice(-LOCAL_LOG_MAX)));
+    } catch (_) {}
+  }
+
+  const initialLocalLog = loadLocalLogChain();
+
   const state = {
     activeTab: "scope",
     sidebarExpanded: false,
@@ -13,7 +69,13 @@
     activeAuthorKey: (function () { try { return localStorage.getItem("lg_author_key") || localStorage.getItem("lg_browsing_key") || ""; } catch (_) { return ""; } })(),
     activeUsherKey: (function () { try { return localStorage.getItem("lg_usher_key") || ""; } catch (_) { return ""; } })(),
     browsingKey: (function () { try { return localStorage.getItem("lg_browsing_key") || localStorage.getItem("lg_author_key") || ""; } catch (_) { return ""; } })(),
-    commsLog: [],
+    localLogChain: initialLocalLog,
+    commsLog: initialLocalLog
+      .slice()
+      .reverse()
+      .slice(0, 100)
+      .map((r) => r?.data_view?.json)
+      .filter(Boolean),
   };
 
   function getSavedThemeOverride() {
@@ -61,9 +123,10 @@
   function countResponseRecords(data) {
     if (!data || typeof data !== "object") return "—";
     if (Array.isArray(data.rhex)) return data.rhex.length;
+    if (Array.isArray(data.payload)) return data.payload.length;
     if (Array.isArray(data.keys)) return data.keys.length;
     if (Array.isArray(data.fields)) return data.fields.length;
-    if (data.action !== undefined) return 1;
+    if (data.action !== undefined || data.hash !== undefined || data.status !== undefined) return 1;
     return "—";
   }
 
@@ -73,7 +136,68 @@
     global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
   }
 
-  async function trackedFetch(method, path, fetchOpts) {
+  function currentGenesisMicromarks() {
+    const gTime = global.LGatewayTime;
+    const genesisMs = gTime?.getGenesisMs?.() || 0;
+    return genesisMs > 0 ? gTime.msToMicromarks(Date.now()) : 0;
+  }
+
+  function appendLocalLogRecord(entry) {
+    const chain = state.localLogChain;
+    const prev = chain.length ? (chain[chain.length - 1].curr || "") : "";
+    const curr = `local:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const seq = chain.length + 1;
+    const gtAt = currentGenesisMicromarks();
+    entry.unix_ms = Date.now();
+    entry.gt_at = gtAt;
+    const rhex = {
+      curr,
+      intent: {
+        scope: "-log-",
+        prev,
+        rt: entry.ok ? "comms:request" : "comms:error",
+        schema: "local:comms",
+        author: state.activeAuthorKey || state.browsingKey || "local",
+        usher: state.activeUsherKey || "lgateway-ui",
+        data_hash: curr,
+      },
+      context: {
+        at: gtAt,
+        s: ["seq", seq],
+      },
+      sigs: [],
+      data_view: {
+        kind: "Json",
+        json: { ...entry },
+      },
+    };
+    chain.push(rhex);
+    if (chain.length > LOCAL_LOG_MAX) {
+      chain.splice(0, chain.length - LOCAL_LOG_MAX);
+    }
+    persistLocalLogChain(chain);
+    global.dispatchEvent(new CustomEvent("lg:local-log-updated", { detail: chain }));
+  }
+
+  function finalizeCommsEntry(entry) {
+    appendLocalLogRecord(entry);
+    global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
+  }
+
+  function getLocalLogChain() {
+    state.localLogChain = sanitizeLocalLogChain(state.localLogChain);
+    return state.localLogChain.slice();
+  }
+
+  function clearLocalLogChain() {
+    state.localLogChain = [];
+    state.commsLog = [];
+    persistLocalLogChain([]);
+    global.dispatchEvent(new CustomEvent("lg:local-log-updated", { detail: state.localLogChain }));
+    global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
+  }
+
+  async function trackedFetch(method, path, fetchOpts, opts = {}) {
     const t0 = performance.now();
     const entry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -91,22 +215,39 @@
       entry.status = res.status;
       entry.ok = res.ok;
       entry.durationMs = Math.round(performance.now() - t0);
+      if (opts && opts.rawResponse) {
+        if (!res.ok) {
+          entry.records = 0;
+        } else {
+          try {
+            const cloned = await res.clone().json();
+            entry.records = countResponseRecords(cloned);
+          } catch (_) {
+            entry.records = "—";
+          }
+        }
+        finalizeCommsEntry(entry);
+        return res;
+      }
       if (!res.ok) {
         entry.records = 0;
-        global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
+        finalizeCommsEntry(entry);
         throw new Error((await res.text()) || `HTTP ${res.status}`);
       }
       const data = res.status === 204 ? null : await res.json();
+      if (data && data.genesis_ms) {
+        global.LGatewayTime?.setGenesisMs?.(data.genesis_ms);
+      }
       entry.records = countResponseRecords(data);
-      global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
+      finalizeCommsEntry(entry);
       return data;
     } catch (err) {
       if (entry.status === "pending") {
-        entry.status = "ERR";
+        entry.status = err?.name === "AbortError" ? "TIMEOUT" : "ERR";
         entry.ok = false;
         entry.records = 0;
         entry.durationMs = Math.round(performance.now() - t0);
-        global.dispatchEvent(new CustomEvent("lg:comms-updated", { detail: state.commsLog }));
+        finalizeCommsEntry(entry);
       }
       throw err;
     }
@@ -565,6 +706,9 @@
   global.LGateway.Shell = {
     state,
     showToast,
+    trackedFetch,
+    getLocalLogChain,
+    clearLocalLogChain,
     apiGet,
     apiPost,
     switchTab,

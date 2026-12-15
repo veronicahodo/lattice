@@ -32,7 +32,8 @@ pub const DEFAULT_API_BODY_LIMIT: usize = 2 * 1024 * 1024;
 /// Configurable rate-limiting, concurrency, and timeout settings for LGateway.
 /// Setting `rate_limit_rps` (or `max_concurrent` / `request_timeout_secs`) to `0`
 /// disables that limit for high-volume custom integrations.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RateLimitConfig {
     /// Sustained requests per second (`0` = unlimited).
     pub rate_limit_rps: u64,
@@ -264,6 +265,8 @@ pub fn lgateway_router(state: GatewayState) -> Router {
         .route("/", get(|| async { Html(include_str!("../../templates/index.html")) }))
         .route("/browse/", get(|| async { Html(include_str!("../../templates/index.html")) }))
         .route("/browse/{scope}", get(|| async { Html(include_str!("../../templates/index.html")) }))
+        .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")], include_str!("../../static/favicon.svg")) }))
+        .route("/static/favicon.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")], include_str!("../../static/favicon.svg")) }))
         .route("/static/styles.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/styles.css")) }))
         .route("/static/tailwind.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/tailwind.css")) }))
         .route("/static/time.js", get(|| async { ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], include_str!("../../static/time.js")) }))

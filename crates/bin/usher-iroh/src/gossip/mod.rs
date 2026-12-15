@@ -13,6 +13,7 @@ use iroh_gossip::{Event, Gossip, GossipReceiver, GossipSender};
 use lattice::Rhex;
 use tokio::sync::{Mutex, RwLock};
 
+use lattice::util::log;
 use crate::{
     config::UsherIrohConfig,
     gossip::{
@@ -20,13 +21,15 @@ use crate::{
         sync::sync_from_announcement,
         types::{HeadAnnouncement, SyncState, topic_id_for_scope},
     },
-    log,
     server::appstate::AppState,
 };
 
 pub mod blob_sync;
 pub mod peers;
+pub mod rate_limit;
 pub mod sync;
+pub mod sync_discover;
+pub mod sync_fork;
 pub mod types;
 
 #[derive(Clone)]

@@ -10,7 +10,6 @@ pub use transform;
 pub mod blobstore;
 pub mod comms;
 pub mod iam;
-pub mod processor;
 pub mod scope;
 pub mod usher;
 pub mod util;
@@ -18,7 +17,6 @@ pub mod web;
 pub use crate::scope::rhex::Rhex;
 use crate::scope::rhex::data::RhexData;
 
-pub mod bootstrap;
 pub mod handlers;
 pub mod lineage;
 pub mod startup;

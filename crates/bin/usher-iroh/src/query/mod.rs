@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use lattice::blobstore::BlobStore;
-use lattice::comms::blob::{BlobCapClaims, BlobCapToken, DEFAULT_BLOB_TOKEN_TTL_MS};
+use lattice::comms::blob::{BlobCapClaims, BlobCapToken, DEFAULT_BLOB_TOKEN_TTL_MICROMARKS};
 use key::enclave::Enclave;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lattice::{
@@ -175,22 +175,19 @@ pub async fn process_request(
                 RhexData::Json(j) => serde_json::from_slice::<RtRequestBlob>(&j)?,
                 _ => bail!("Expected Binary or Json payload for query:blob_token"),
             };
-            let meta = blob_store
+            let _meta = blob_store
                 .read()
                 .await
                 .blob_meta_in_scope(&rhex.intent.scope, &req.hash)?
                 .ok_or_else(|| anyhow::anyhow!("Blob not found in scope"))?;
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
+            let now_micromarks = time::get_current_time();
             let claims = BlobCapClaims {
                 scope: rhex.intent.scope.clone(),
-                hash: meta.hash_hex.as_bytes().get(..0).map(|_| req.hash).unwrap_or(req.hash),
+                hash: req.hash,
                 grantee: *remote_pk.as_bytes(),
                 issued_by: config.usher_key,
-                iat: now_ms,
-                exp: now_ms.saturating_add(DEFAULT_BLOB_TOKEN_TTL_MS),
+                iat: now_micromarks,
+                exp: now_micromarks.saturating_add(DEFAULT_BLOB_TOKEN_TTL_MICROMARKS),
             };
             let token = BlobCapToken::sign_with_enclave(claims, enclave)?;
             let data = RhexData::Binary(cbor2::to_canonical_vec(&token)?);

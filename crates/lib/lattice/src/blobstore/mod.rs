@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -24,12 +24,41 @@ pub enum ScopeTier {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlobEntry {
     pub hash_hex: String,
+    #[serde(default)]
     pub scope: String,
+    #[serde(default)]
+    pub scopes: HashSet<String>,
     pub size: u64,
     pub created_ms: u64,
     pub last_accessed_ms: u64,
     #[serde(default)]
     pub mime: Option<String>,
+}
+
+impl BlobEntry {
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.contains(scope) || (!self.scope.is_empty() && self.scope == scope)
+    }
+
+    pub fn add_scope(&mut self, scope: &str) {
+        if !self.scope.is_empty() {
+            self.scopes.insert(self.scope.clone());
+        } else {
+            self.scope = scope.to_string();
+        }
+        self.scopes.insert(scope.to_string());
+    }
+
+    pub fn effective_tier(&self, scope_tiers: &HashMap<String, ScopeTier>) -> ScopeTier {
+        if self.scopes.is_empty() {
+            return scope_tiers.get(&self.scope).copied().unwrap_or(ScopeTier::Cache);
+        }
+        self.scopes
+            .iter()
+            .map(|s| scope_tiers.get(s).copied().unwrap_or(ScopeTier::Cache))
+            .max()
+            .unwrap_or(ScopeTier::Cache)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -141,6 +170,7 @@ impl BlobStore {
         let path = self.blob_path(&hash_hex);
         if path.exists() {
             if let Some(existing) = self.index.entries.get_mut(&hash_hex) {
+                existing.add_scope(scope);
                 existing.last_accessed_ms = now_ms;
                 let _ = self.save_index();
                 return Ok(hash);
@@ -157,6 +187,7 @@ impl BlobStore {
             BlobEntry {
                 hash_hex,
                 scope: scope.to_string(),
+                scopes: HashSet::from([scope.to_string()]),
                 size,
                 created_ms: now_ms,
                 last_accessed_ms: now_ms,
@@ -220,6 +251,7 @@ impl BlobStore {
         if final_path.exists() {
             let _ = fs::remove_file(temp_path);
             if let Some(existing) = self.index.entries.get_mut(&hash_hex) {
+                existing.add_scope(scope);
                 existing.last_accessed_ms = now_ms;
                 if existing.mime.is_none() && mime.is_some() {
                     existing.mime = mime;
@@ -237,6 +269,7 @@ impl BlobStore {
             BlobEntry {
                 hash_hex,
                 scope: scope.to_string(),
+                scopes: HashSet::from([scope.to_string()]),
                 size,
                 created_ms: now_ms,
                 last_accessed_ms: now_ms,
@@ -250,7 +283,7 @@ impl BlobStore {
     pub fn blob_meta_in_scope(&self, scope: &str, hash: &[u8; 32]) -> Result<Option<BlobEntry>> {
         let hash_hex = hex::encode(hash);
         match self.index.entries.get(&hash_hex) {
-            Some(entry) if entry.scope == scope => {
+            Some(entry) if entry.has_scope(scope) => {
                 if self.blob_path(&hash_hex).exists() {
                     Ok(Some(entry.clone()))
                 } else {
@@ -273,7 +306,7 @@ impl BlobStore {
     ) -> Result<Option<Vec<u8>>> {
         let hash_hex = hex::encode(hash);
         let file_size = match self.index.entries.get(&hash_hex) {
-            Some(entry) if entry.scope == scope => entry.size,
+            Some(entry) if entry.has_scope(scope) => entry.size,
             Some(_) => bail!("Blob {hash_hex} does not belong to scope '{scope}'"),
             None => return Ok(None),
         };
@@ -331,7 +364,7 @@ impl BlobStore {
             .entries
             .iter()
             .filter(|(_, e)| {
-                let t = scope_tiers.get(&e.scope).copied().unwrap_or(ScopeTier::Cache);
+                let t = e.effective_tier(scope_tiers);
                 t == ScopeTier::Cache && now_ms.saturating_sub(e.last_accessed_ms) > max_age_ms
             })
             .map(|(k, _)| k.clone())
@@ -347,8 +380,7 @@ impl BlobStore {
                 .entries
                 .iter()
                 .filter(|(_, e)| {
-                    scope_tiers.get(&e.scope).copied().unwrap_or(ScopeTier::Cache)
-                        == ScopeTier::Cache
+                    e.effective_tier(scope_tiers) == ScopeTier::Cache
                 })
                 .map(|(k, e)| (k.clone(), e.last_accessed_ms, e.size))
                 .collect();
@@ -405,7 +437,7 @@ impl BlobStore {
         };
         for e in self.index.entries.values() {
             s.total_bytes = s.total_bytes.saturating_add(e.size);
-            match scope_tiers.get(&e.scope).copied().unwrap_or(ScopeTier::Cache) {
+            match e.effective_tier(scope_tiers) {
                 ScopeTier::Actor => {
                     s.actor_bytes = s.actor_bytes.saturating_add(e.size);
                     s.actor_count += 1;
@@ -440,7 +472,7 @@ impl BlobStore {
             .entries
             .iter()
             .filter(|(_, e)| {
-                scope_tiers.get(&e.scope).copied().unwrap_or(ScopeTier::Cache) == ScopeTier::Cache
+                e.effective_tier(scope_tiers) == ScopeTier::Cache
             })
             .map(|(k, e)| (k.clone(), e.last_accessed_ms))
             .collect();
@@ -460,8 +492,7 @@ impl BlobStore {
                 .entries
                 .iter()
                 .filter(|(_, e)| {
-                    scope_tiers.get(&e.scope).copied().unwrap_or(ScopeTier::Cache)
-                        == ScopeTier::Mirror
+                    e.effective_tier(scope_tiers) == ScopeTier::Mirror
                 })
                 .map(|(k, e)| (k.clone(), e.last_accessed_ms))
                 .collect();
@@ -483,5 +514,47 @@ impl BlobStore {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_scope_dedup_isolates_unauthorized_and_protects_actor_tier() {
+        let dir = std::env::temp_dir().join(format!("lattice_blob_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut store = BlobStore::open(&dir, 1024).unwrap();
+        let mut tiers = HashMap::new();
+        tiers.insert("scope.actor".to_string(), ScopeTier::Actor);
+        tiers.insert("scope.cache".to_string(), ScopeTier::Cache);
+
+        let payload = b"shared content across two scopes";
+        let hash = store.put_blob("scope.actor", payload, ScopeTier::Actor, &tiers, 10).unwrap();
+        let (tmp_path, mut f) = store.begin_temp_blob("t1").unwrap();
+        std::io::Write::write_all(&mut f, payload).unwrap();
+        drop(f);
+        store
+            .commit_temp_blob(
+                &tmp_path,
+                hash,
+                payload.len() as u64,
+                "scope.cache",
+                Some("text/plain".to_string()),
+                ScopeTier::Cache,
+                &tiers,
+                20,
+            )
+            .unwrap();
+
+        assert!(store.blob_meta_in_scope("scope.actor", &hash).unwrap().is_some());
+        assert!(store.blob_meta_in_scope("scope.cache", &hash).unwrap().is_some());
+        assert!(store.blob_meta_in_scope("scope.unauthorized", &hash).is_err());
+
+        let freed = store.purge_cache(1, 1_000_000, &tiers);
+        assert_eq!(freed, 0);
+        assert!(store.get_blob_range_in_scope("scope.actor", &hash, 0, None, 1_000_000).unwrap().is_some());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

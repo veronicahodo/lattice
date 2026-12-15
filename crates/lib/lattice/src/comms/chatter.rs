@@ -126,6 +126,40 @@ pub enum ChatterRequestType {
     Submit(Rhex),
 }
 
+impl ChatterRequestType {
+    /// Enforces the strict Chatter state machine:
+    /// - `UsherSign` requires at least one `Author` signature.
+    /// - `QuorumSign` requires at least one `Author` signature and one `Usher` signature.
+    /// - `ObserverSign` only accepts a 32-byte blind digest.
+    /// - `Submit` for non-query records requires `context` and `curr` when finalized, or at least one `Author` signature.
+    pub fn validate_stage_order(&self) -> Result<()> {
+        match self {
+            ChatterRequestType::AuthorSign { .. } => Ok(()),
+            ChatterRequestType::UsherSign { sigs, .. } => {
+                if !sigs.iter().any(|s| matches!(s.t, RhexSignatureType::Author)) {
+                    bail!("UsherSign rejected: missing Author signature");
+                }
+                Ok(())
+            }
+            ChatterRequestType::QuorumSign { sigs, .. } => {
+                let has_author = sigs.iter().any(|s| matches!(s.t, RhexSignatureType::Author));
+                let has_usher = sigs.iter().any(|s| matches!(s.t, RhexSignatureType::Usher));
+                if !has_author || !has_usher {
+                    bail!("QuorumSign rejected: requires both Author and Usher signatures");
+                }
+                Ok(())
+            }
+            ChatterRequestType::ObserverSign(_) => Ok(()),
+            ChatterRequestType::Submit(rhex) => {
+                if !rhex.sigs.iter().any(|s| matches!(s.t, RhexSignatureType::Author)) {
+                    bail!("Submit rejected: missing Author signature");
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ChatterResponseType {
     AuthorSignResponse {
@@ -149,4 +183,47 @@ pub enum ChatterResponseType {
     Accepted([u8; 32]),
     UnknownQuery(String),
     Rejected(Vec<CheckStatus>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rhex::signature::{AgileKey, RhexSigAlgo};
+
+    fn dummy_sig(t: RhexSignatureType) -> RhexSignature {
+        RhexSignature {
+            t,
+            pk: AgileKey {
+                algo: RhexSigAlgo::Falcon512,
+                key_bytes: vec![1u8; 10],
+            },
+            sig: vec![2u8; 64],
+        }
+    }
+
+    #[test]
+    fn chatter_stage_order_blocks_skipping_steps() {
+        let req = ChatterRequestType::UsherSign {
+            intent: RhexIntent::new(),
+            sigs: vec![],
+        };
+        assert!(req.validate_stage_order().is_err());
+
+        let req_q_no_usher = ChatterRequestType::QuorumSign {
+            intent: RhexIntent::new(),
+            context: RhexContext { at: 1, s: None },
+            sigs: vec![dummy_sig(RhexSignatureType::Author)],
+        };
+        assert!(req_q_no_usher.validate_stage_order().is_err());
+
+        let req_q_ok = ChatterRequestType::QuorumSign {
+            intent: RhexIntent::new(),
+            context: RhexContext { at: 1, s: None },
+            sigs: vec![
+                dummy_sig(RhexSignatureType::Author),
+                dummy_sig(RhexSignatureType::Usher),
+            ],
+        };
+        assert!(req_q_ok.validate_stage_order().is_ok());
+    }
 }

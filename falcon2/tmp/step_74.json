@@ -1,0 +1,18 @@
+{
+  "name": "Electrical & Rewind Log",
+  "entries": [
+    {
+      "type": "panel",
+      "label": "Winding & Insulation Telemetry",
+      "icon": "zap",
+      "entries": [
+        { "bind": "event", "label": "Event", "width": "half", "widget": { "type": "badge" } },
+        { "bind": "insulation_mohm", "label": "Megger (MΩ)", "width": "half", "widget": { "type": "input" } },
+        { "bind": "phase_ab_ohm", "label": "Phase A-B (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "phase_bc_ohm", "label": "Phase B-C (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "phase_ca_ohm", "label": "Phase C-A (Ω)", "width": "third", "widget": { "type": "input" } },
+        { "bind": "report", "label": "Inspection Notes", "width": "full", "widget": { "type": "markrhex" } }
+      ]
+    }
+  ]
+}

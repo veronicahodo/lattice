@@ -1,4 +1,3 @@
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::Parser;
 
 use cli::Commands;
@@ -6,7 +5,6 @@ use cli::Commands;
 mod build;
 mod cli;
 mod finalize;
-mod genesis;
 mod get_head;
 mod submit;
 mod swarm;
@@ -46,19 +44,8 @@ async fn main() {
         } => {
             let _ = finalize::finalize(input, output, use_curr);
         }
-        Commands::Genesis { config } => {
-            let config = match config {
-                None => "./config.json".to_string(),
-                Some(cfg) => cfg,
-            };
-            let status = genesis::do_genesis(config);
-            match status {
-                Ok(prev) => println!("Last Hash: {}", URL_SAFE_NO_PAD.encode(prev)),
-                Err(e) => eprintln!("{e}"),
-            }
-        }
-        Commands::View { input } => {
-            let _ = view::view(input);
+        Commands::View { input, full } => {
+            let _ = view::view(input, full);
         }
         Commands::Submit {
             rhex,

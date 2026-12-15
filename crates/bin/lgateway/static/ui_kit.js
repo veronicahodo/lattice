@@ -1182,7 +1182,7 @@
     const wType = item?.widget?.type || "default";
     const fn = renderers[wType] || renderers.default;
     const w = item?.width || item?.widget?.width || "full";
-    const spanCls = w === "sixth" ? "col-span-6 md:col-span-2" : w === "quarter" ? "col-span-12 md:col-span-3" : w === "half" ? "col-span-12 md:col-span-6" : "col-span-12";
+    const spanCls = w === "sixth" ? "col-span-6 md:col-span-2" : w === "quarter" ? "col-span-12 md:col-span-3" : w === "third" ? "col-span-12 md:col-span-4" : w === "half" ? "col-span-12 md:col-span-6" : "col-span-12";
     return `<div class="${spanCls} flex flex-col">${fn(item, ctx)}</div>`;
   }
 
@@ -1285,7 +1285,11 @@
         if (file.type) qs.set("mime", file.type);
         if (asKey) qs.set("as_key", asKey);
         if (onProgress) onProgress(`Streaming ${file.name} (${file.size.toLocaleString()} B) to usher...`);
-        const resp = await fetch(`/blob?${qs.toString()}`, { method: "POST", body: file });
+        const blobUrl = `/blob?${qs.toString()}`;
+        const tracked = global.LGateway?.Shell?.trackedFetch;
+        const resp = tracked
+          ? await tracked("POST", blobUrl, { method: "POST", body: file }, { rawResponse: true })
+          : await fetch(blobUrl, { method: "POST", body: file });
         if (!resp.ok) throw new Error(await resp.text());
         const res = await resp.json();
         if (target) target.value = res.hash;

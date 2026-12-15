@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "rt": "policy:set",
+  "encoding": "cbor",
+  "panels": [
+    {
+      "title": "Scope Policy",
+      "icon": "shield",
+      "fields": [
+        { "name": "desc", "label": "Description", "kind": "text", "wire_codec": "utf8", "default_value": "", "width": "full", "required": true },
+        { "name": "eff", "label": "Effective At", "kind": "timestamp", "wire_codec": "auto", "default_value": 0, "width": "half" },
+        { "name": "exp", "label": "Expires At", "kind": "timestamp", "wire_codec": "auto", "default_value": 1000000000000000, "width": "half" },
+        { "name": "rules", "label": "Rules", "kind": "json", "wire_codec": "auto", "default_value": [], "width": "full", "widget": "code" }
+      ]
+    }
+  ]
+}

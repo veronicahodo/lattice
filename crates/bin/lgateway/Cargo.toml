@@ -15,18 +15,15 @@ path = "src/main.rs"
 lattice = { package = "cryptophysics-lattice", path = "../../lib/lattice" }
 tokio = { workspace = true }
 axum = { workspace = true }
-clap = { workspace = true }
 anyhow = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }
-tower-http = { workspace = true }
 iroh = { workspace = true }
 rhex = { package = "cryptophysics-rhex", path = "../../lib/rhex" }
 cbor2 = { workspace = true }
 key = { package = "cryptophysics-key", path = "../../lib/key" }
 futures-lite = { workspace = true }
 hex = { workspace = true }
-blake3 = { workspace = true }
 base32 = { workspace = true }

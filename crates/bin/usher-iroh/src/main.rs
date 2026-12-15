@@ -5,6 +5,7 @@ use crate::{
     config::UsherIrohConfig,
 };
 use clap::Parser;
+use lattice::util::log;
 use lattice::comms::chatter::ChatterRequest;
 pub mod access;
 pub mod append;
@@ -13,12 +14,10 @@ pub mod bootstrap;
 pub mod cli;
 pub mod config;
 pub mod gossip;
-pub mod log;
 pub mod observe;
 pub mod process;
 pub mod quorum;
 pub mod query;
-pub mod response;
 pub mod server;
 pub mod setup;
 pub mod storage;

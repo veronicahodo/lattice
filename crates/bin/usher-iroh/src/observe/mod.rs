@@ -1,29 +1,18 @@
 use anyhow::Result;
-use lattice::comms::chatter::{ChatterResponse, ChatterResponseType};
 use iroh::PublicKey;
 use key::enclave::Enclave;
-use lattice::{
-    Rhex,
-    rhex::signature::{RhexSignature, RhexSignatureType},
+use lattice::comms::{
+    append::sign_observer_digest,
+    chatter::{ChatterResponse, ChatterResponseType},
 };
 
-/// Signs a blind 32-byte `observer_digest` bound to the current Galactic Time in micromarks:
-/// `SIG(BLAKE3("RHEX_OBSERVER_TIME_0" || blind_digest || time_micromarks))`.
-/// Uses an inline public key so any scope can verify public observer timestamps.
+/// Signs a blind 32-byte `observer_digest` bound to the current Galactic Time in micromarks.
 pub fn sign_as_observer(
     enclave: &Enclave,
     key: &PublicKey,
     bin: &[u8; 32],
 ) -> Result<ChatterResponse> {
-    let time = time::get_current_time();
-    let msg = Rhex::observer_time_hash(bin, time);
-    let (is_pq, pk_bytes, sig) = enclave.sign_agile(key, &msg)?;
-    let rhex_sig = RhexSignature::from_agile_inline(
-        is_pq,
-        pk_bytes,
-        sig,
-        RhexSignatureType::Observer(time),
-    );
+    let rhex_sig = sign_observer_digest(enclave, key, bin)?;
     Ok(ChatterResponse {
         version: 0,
         response: ChatterResponseType::ObserverSignResponse(rhex_sig),

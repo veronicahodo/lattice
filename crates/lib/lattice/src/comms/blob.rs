@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const MAX_BLOB_CONTROL_FRAME: usize = 1024 * 1024; // 1 MiB for JSON/CBOR headers
-pub const DEFAULT_BLOB_TOKEN_TTL_MS: u64 = 180_000; // 3 minutes
+pub const DEFAULT_BLOB_TOKEN_TTL_MICROMARKS: u64 = 180_000; // ~3 minutes (1000 micromarks/sec)
 
 /// Claims inside a short-lived Ed25519 capability token authorizing a key
 /// to read a specific `hash` within `scope`.
@@ -30,21 +30,21 @@ impl BlobCapToken {
     pub fn sign_with_enclave(claims: BlobCapClaims, enclave: &Enclave) -> Result<Self> {
         let issuer = PublicKey::from_bytes(&claims.issued_by)?;
         let msg = cbor2::to_canonical_vec(&claims)?;
-        let sig = enclave.sign(&issuer, &msg)?;
+        let sig = enclave.sign_transport(&issuer, &msg)?;
         Ok(Self {
             claims,
             sig: sig.to_vec(),
         })
     }
 
-    pub fn verify(&self, expected_scope: &str, expected_hash: &[u8; 32], now_ms: u64) -> Result<()> {
+    pub fn verify(&self, expected_scope: &str, expected_hash: &[u8; 32], now_micromarks: u64) -> Result<()> {
         if self.claims.scope != expected_scope {
             bail!("BlobCapToken scope mismatch");
         }
         if &self.claims.hash != expected_hash {
             bail!("BlobCapToken hash mismatch");
         }
-        if now_ms > self.claims.exp {
+        if now_micromarks > self.claims.exp {
             bail!("BlobCapToken expired");
         }
         let issuer = PublicKey::from_bytes(&self.claims.issued_by)?;
@@ -174,12 +174,7 @@ pub const FUNNEL_LOOKAHEAD: usize = 4;
 
 pub type BlobCapCache = Arc<RwLock<HashMap<(String, [u8; 32], [u8; 32]), BlobCapToken>>>;
 
-fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+
 
 pub async fn fetch_blob_cap_token(
     client: &PeerClient,
@@ -192,11 +187,11 @@ pub async fn fetch_blob_cap_token(
     author_pk: PublicKey,
 ) -> Result<BlobCapToken> {
     let cache_key = (scope.to_string(), hash, *author_pk.as_bytes());
-    let now_ms = now_unix_ms();
+    let now_micromarks = time::get_current_time();
     {
         let guard = cache.read().await;
         if let Some(tok) = guard.get(&cache_key) {
-            if now_ms.saturating_add(15_000) < tok.claims.exp {
+            if now_micromarks.saturating_add(15_000) < tok.claims.exp {
                 return Ok(tok.clone());
             }
         }
@@ -271,7 +266,7 @@ async fn answer_pop_if_needed(
 ) -> Result<()> {
     if let Some(nonce) = challenge {
         let msg = token.pop_message(&nonce);
-        let sig = enclave.read().await.sign(&author_pk, &msg)?;
+        let sig = enclave.read().await.sign_transport(&author_pk, &msg)?;
         send.write_all(&sig).await?;
         send.flush().await?;
     }

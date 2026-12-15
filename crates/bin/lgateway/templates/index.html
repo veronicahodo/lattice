@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LGateway — R⬢ DAG Console</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/tailwind.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
@@ -40,8 +41,8 @@
 
       <form id="globalAddressForm" class="space-y-2">
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <div class="lg-surface-alt flex items-center gap-1.5 flex-1 min-w-0 px-3 py-1.5">
-            <span class="text-xs font-semibold lg-accent-text mono shrink-0">lattice://</span>
+          <div class="lg-surface-alt flex items-center gap-0 flex-1 min-w-0 px-3 py-1.5">
+            <span class="text-sm font-semibold lg-accent-text mono shrink-0 select-none">lattice://</span>
             <input id="globalAddressInput" type="text" placeholder="scope.name (blank = root)"
               class="w-full bg-transparent text-sm mono focus:outline-none" />
           </div>
@@ -341,6 +342,10 @@
           <button id="refreshHealthBtn" type="button" class="lg-btn lg-btn-secondary text-xs">Refresh</button>
         </div>
         <div id="settingsHealthBody" class="space-y-3 text-xs"></div>
+        <div class="pt-3 flex items-center justify-between gap-2" style="border-top:var(--lg-bw) solid var(--lg-border)">
+          <span class="text-[11px] lg-muted">Clear cached scope chains &amp; lineage proofs stored in this browser.</span>
+          <button id="clearScopeCacheBtn" type="button" class="lg-btn lg-btn-secondary text-xs shrink-0">Clear Scope Cache</button>
+        </div>
       </div>
 
       <div class="lg-card p-6 space-y-4 md:col-span-2">
@@ -349,7 +354,10 @@
             <h3 class="text-base font-semibold">Comms History</h3>
             <p class="text-xs lg-muted">Recent gateway requests, status codes, and returned record counts.</p>
           </div>
-          <button id="clearCommsBtn" type="button" class="lg-btn lg-btn-secondary">Clear</button>
+          <div class="flex items-center gap-2">
+            <button id="browseLogScopeBtn" type="button" class="lg-btn lg-btn-secondary mono">lattice://-log-</button>
+            <button id="clearCommsBtn" type="button" class="lg-btn lg-btn-secondary">Clear</button>
+          </div>
         </div>
         <div id="commsHistoryTable" class="overflow-x-auto lg-surface-alt rounded-lg"></div>
       </div>

@@ -26,6 +26,67 @@ pub struct UsherSpatialConfig {
     pub s_data: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ScopeRateLimitOverride {
+    /// Override whether rate limiting is active for this scope.
+    pub enabled: Option<bool>,
+    /// Minimum allowed average `context.at` delta per record (in micromarks).
+    /// (~11,606 micromarks ≈ 1 second; 1,161 ≈ 100 ms)
+    pub min_delta_micromarks: Option<u64>,
+    /// Number of consecutive records/announcements evaluated in the rolling window.
+    pub sample_window: Option<usize>,
+    /// Maximum records accepted in a single sync batch before tripping cooldown.
+    pub max_records_per_sync: Option<usize>,
+    /// Base cooldown duration (in micromarks) when the threshold is breached.
+    pub cooldown_micromarks: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScopeRateLimitConfig {
+    /// Enable per-scope sync & append velocity rate limiting.
+    pub enabled: bool,
+    /// Minimum allowed average `context.at` delta per record (in micromarks).
+    /// Baseline: 1_161 (~100 ms/record, ~10 records/sec sustained).
+    pub min_delta_micromarks: u64,
+    /// Rolling window size (records/announcements) for delta averaging.
+    /// Baseline: 8.
+    pub sample_window: usize,
+    /// Hard cap on records applied in a single sync batch before tripping cooldown.
+    /// Baseline: 64.
+    pub max_records_per_sync: usize,
+    /// Base cooldown duration in micromarks after tripping (~30 seconds).
+    /// Baseline: 348_173.
+    pub cooldown_micromarks: u64,
+    /// Exponential backoff multiplier applied on consecutive trips.
+    /// Baseline: 2.
+    pub cooldown_backoff_multiplier: u32,
+    /// Maximum cooldown duration in micromarks (~5 minutes).
+    /// Baseline: 3_481_728.
+    pub max_cooldown_micromarks: u64,
+    /// Scopes exempt from rate limiting (e.g. `""` for root genesis).
+    pub exempt_scopes: Vec<String>,
+    /// Optional per-scope overrides keyed by normalized scope name.
+    pub per_scope: std::collections::HashMap<String, ScopeRateLimitOverride>,
+}
+
+impl Default for ScopeRateLimitConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_delta_micromarks: 1_161,
+            sample_window: 8,
+            max_records_per_sync: 64,
+            cooldown_micromarks: 348_173,
+            cooldown_backoff_multiplier: 2,
+            max_cooldown_micromarks: 3_481_728,
+            exempt_scopes: vec!["".to_string()],
+            per_scope: std::collections::HashMap::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UsherIrohConfig {
     pub config: String,
@@ -57,6 +118,7 @@ pub struct UsherIrohConfig {
     pub trusted_transform_publishers: Vec<[u8; 10]>,
     pub max_rpc_bytes: usize,
     pub access_list: String,
+    pub rate_limits: ScopeRateLimitConfig,
     pub verbose: bool,
 }
 
@@ -96,6 +158,8 @@ pub struct UsherConfigJson {
     trusted_transform_publishers: Option<Vec<String>>,
     max_rpc_bytes: Option<usize>,
     access_list: Option<String>,
+    #[serde(default)]
+    rate_limits: ScopeRateLimitConfig,
     verbose: Option<bool>,
 }
 
@@ -151,6 +215,7 @@ impl UsherIrohConfig {
             trusted_transform_publishers: Vec::new(),
             max_rpc_bytes: UsherIrohConfig::DEFAULT_MAX_RPC_BYTES,
             access_list: UsherIrohConfig::DEFAULT_ACCESS_LIST.to_string(),
+            rate_limits: ScopeRateLimitConfig::default(),
             verbose: false,
         }
     }
@@ -256,6 +321,7 @@ impl UsherIrohConfig {
             },
             max_rpc_bytes: data.max_rpc_bytes.unwrap_or(UsherIrohConfig::DEFAULT_MAX_RPC_BYTES),
             access_list: data.access_list.unwrap_or_else(|| UsherIrohConfig::DEFAULT_ACCESS_LIST.to_string()),
+            rate_limits: data.rate_limits,
             verbose: data.verbose.unwrap_or(false),
         })
     }

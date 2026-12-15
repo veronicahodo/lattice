@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use rhex::Rhex;
+use rhex::{Rhex, rt};
 
 use crate::scope::{Scope, handlers};
 
@@ -37,8 +37,7 @@ impl Scope {
                             .or_insert(rhex.intent.usher);
                     }
                     rhex::signature::RhexSignatureType::Quorum(_)
-                        if rhex.intent.rt == "lattice:genesis"
-                            || rhex.intent.rt == "scope:genesis" =>
+                        if rt::is_genesis_rt(&rhex.intent.rt) =>
                     {
                         self.sigil_pq_keys
                             .entry(sigil)
@@ -52,8 +51,8 @@ impl Scope {
             }
         }
         match rhex.intent.rt.as_str() {
-            "scope:request" => handlers::scope::walk::walk_scope_request(rhex)?,
-            "scope:create" => {
+            rt::SCOPE_REQUEST => handlers::scope::walk::walk_scope_request(rhex)?,
+            rt::SCOPE_CREATE => {
                 if let Ok(rhex::data::RhexData::Binary(bin)) =
                     rhex::data::RhexData::from_slice(&rhex.data)
                     && let Ok(sc) = rhex::rt_structs::scope::RtScopeCreate::from_slice(&bin)
@@ -63,22 +62,22 @@ impl Scope {
                     self.created_subscopes.insert(curr, (sc.scope, at));
                 }
             }
-            "lattice:genesis" => {
+            rt::LATTICE_GENESIS => {
                 handlers::scope::walk::walk_lattice_genesis_scope(rhex, self)?;
                 if rhex.curr.is_some() {
                     self.genesis_hash = rhex.curr;
                 }
             }
-            "scope:genesis" => {
+            rt::SCOPE_GENESIS => {
                 handlers::scope::walk::walk_scope_genesis(rhex, self)?;
                 if rhex.curr.is_some() {
                     self.genesis_hash = rhex.curr;
                 }
             }
-            "scope:end" => {}
-            "scope:revoke" => handlers::scope::walk::walk_scope_revoke(rhex, self)?,
+            rt::SCOPE_END => {}
+            rt::SCOPE_REVOKE => handlers::scope::walk::walk_scope_revoke(rhex, self)?,
 
-            "key:grant" => {
+            rt::KEY_GRANT => {
                 handlers::key::walk::walk_key_grant(rhex, self)?;
                 if let Ok(rhex::data::RhexData::Binary(bin)) =
                     rhex::data::RhexData::from_slice(&rhex.data)
@@ -93,9 +92,9 @@ impl Scope {
                     }
                 }
             }
-            "key:revoke" => handlers::key::walk::walk_key_revoke(rhex, self)?,
+            rt::KEY_REVOKE => handlers::key::walk::walk_key_revoke(rhex, self)?,
 
-            "usher:assign" => {
+            rt::USHER_ASSIGN => {
                 handlers::usher::walk::walk_usher_assign(rhex, self)?;
                 if let Ok(rhex::data::RhexData::Binary(bin)) =
                     rhex::data::RhexData::from_slice(&rhex.data)
@@ -116,11 +115,11 @@ impl Scope {
                     }
                 }
             }
-            "usher:mirror" => handlers::usher::walk::walk_usher_mirror(rhex, self)?,
-            "usher:dismiss" => handlers::usher::walk::walk_usher_dismiss(rhex, self)?,
+            rt::USHER_MIRROR => handlers::usher::walk::walk_usher_mirror(rhex, self)?,
+            rt::USHER_DISMISS => handlers::usher::walk::walk_usher_dismiss(rhex, self)?,
 
-            "policy:set" => handlers::policy::walk::walk_policy_set(rhex, self)?,
-            "chain:merge" => {
+            rt::POLICY_SET => handlers::policy::walk::walk_policy_set(rhex, self)?,
+            rt::CHAIN_MERGE => {
                 if let Ok(rhex::data::RhexData::Binary(bin)) =
                     rhex::data::RhexData::from_slice(&rhex.data)
                     && let Ok(m) = rhex::rt_structs::scope::RtChainMerge::from_slice(&bin)
@@ -128,10 +127,10 @@ impl Scope {
                     self.archived_forks.insert(m.losing_tip);
                 }
             }
-            "swarm:claim" => {
+            rt::SWARM_CLAIM => {
                 handlers::swarm::walk::walk_swarm_join_claim(rhex, self)?;
             }
-            "record:data"
+            rt::RECORD_DATA
                 if rhex.intent.schema.as_deref() == Some("lattice://schema.swarm.join_claim/@0") =>
             {
                 handlers::swarm::walk::walk_swarm_join_claim(rhex, self)?;

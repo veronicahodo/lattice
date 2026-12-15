@@ -141,7 +141,6 @@ pub fn decode_web_rhex_data(raw: &[u8]) -> WebRhexData {
 
 fn sig_to_web(s: &RhexSignature) -> WebRhexSignature {
     let kind = match s.pk.algo {
-        RhexSigAlgo::Ed25519 => "ed25519",
         RhexSigAlgo::Falcon512 => "falcon512",
     };
     let t = match s.t {

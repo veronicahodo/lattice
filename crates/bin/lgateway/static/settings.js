@@ -144,23 +144,28 @@
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3000);
     try {
-      const res = await fetch("/append", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          input: {
-            prev: "",
-            scope: "swarm",
-            author: authorKey,
-            usher: usherEp,
-            schema: "",
-            rt: "swarm:node.status",
-            data_hash: "",
-          },
-          request_type: 0,
-        }),
-      });
+      const res = await Shell.trackedFetch(
+        "POST",
+        "/append",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            input: {
+              prev: "",
+              scope: "swarm",
+              author: authorKey,
+              usher: usherEp,
+              schema: "",
+              rt: "swarm:node.status",
+              data_hash: "",
+            },
+            request_type: 0,
+          }),
+        },
+        { rawResponse: true }
+      );
       if (!res.ok) {
         renderSystemHealth(null, `HTTP ${res.status}`);
         return;
@@ -224,7 +229,7 @@
                   : "var(--lg-critical)";
               return `
                 <tr class="hover:bg-white/5" style="border-bottom:1px solid var(--lg-border)">
-                  <td class="px-3 py-1.5 mono lg-muted whitespace-nowrap">${esc(r.time)}</td>
+                  <td class="px-3 py-1.5 mono lg-muted whitespace-nowrap" title="${esc(r.time)}">${esc(r.gt_at && global.LGatewayTime ? global.LGatewayTime.formatGTShort(r.gt_at) : r.time)}</td>
                   <td class="px-3 py-1.5 mono font-semibold">${esc(r.method)}</td>
                   <td class="px-3 py-1.5 mono truncate max-w-xs" title="${esc(r.path)}">${esc(r.path)}</td>
                   <td class="px-3 py-1.5 mono font-semibold" style="color:${statusColor}">${esc(r.status)}</td>
@@ -252,8 +257,33 @@
 
     document.getElementById("refreshKeysBtn")?.addEventListener("click", () => Shell.loadKeysFromStore());
     document.getElementById("refreshHealthBtn")?.addEventListener("click", refreshSystemHealth);
+    document.getElementById("clearScopeCacheBtn")?.addEventListener("click", () => {
+      if (global.LGateway?.ScopeBrowser?.clearCache) {
+        global.LGateway.ScopeBrowser.clearCache();
+      } else {
+        try {
+          const toRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith("lg_scope_cache::") || k.startsWith("lg_lineage_") || k === "lg_local_log_scope")) toRemove.push(k);
+          }
+          toRemove.forEach((k) => localStorage.removeItem(k));
+        } catch (_) {}
+      }
+      renderCommsHistory(Shell.state.commsLog);
+      renderSystemHealth();
+      Shell.showToast?.("Cleared browser scope cache & -log-", "info");
+    });
+    document.getElementById("browseLogScopeBtn")?.addEventListener("click", () => {
+      Shell.switchTab("scope");
+      global.LGateway?.ScopeBrowser?.openScope("-log-");
+    });
     document.getElementById("clearCommsBtn")?.addEventListener("click", () => {
-      Shell.state.commsLog = [];
+      if (Shell.clearLocalLogChain) {
+        Shell.clearLocalLogChain();
+      } else {
+        Shell.state.commsLog = [];
+      }
       renderCommsHistory([]);
       renderSystemHealth();
     });

@@ -8,6 +8,8 @@ key = { package = "cryptophysics-key", path = "../../lib/key" }
 clap = { workspace = true }
 rand = { workspace = true }
 base64 = { workspace = true }
+base32 = { workspace = true }
+blake3 = { workspace = true }
 anyhow = { workspace = true }
 hex = { workspace = true }
 cbor2 = { workspace = true }

@@ -153,6 +153,22 @@ pub fn validate_scope_request_token(
     Ok(())
 }
 
+/// Returns `true` iff `child` is an immediate, single-segment sub-scope of `parent`
+/// (no skipped intermediate/grandparent levels).
+pub fn is_direct_child_scope(parent: &str, child: &str) -> bool {
+    if !Rhex::is_valid_scope_name(child) || child.is_empty() {
+        return false;
+    }
+    let remainder = if parent.is_empty() {
+        child
+    } else if let Some(rest) = child.strip_prefix(parent).and_then(|r| r.strip_prefix('.')) {
+        rest
+    } else {
+        return false;
+    };
+    !remainder.is_empty() && !remainder.contains('.')
+}
+
 pub fn action_scope_genesis() -> Result<()> {
     // Stub. `scope:genesis` doesn't cause any action at this point
     Ok(())
@@ -160,15 +176,12 @@ pub fn action_scope_genesis() -> Result<()> {
 
 pub fn action_scope_request(rhex: &Rhex, scope: &mut Scope) -> Result<Rhex> {
     let payload = handlers::scope::verify::verify_scope_request(rhex)?;
-    if !rhex.intent.scope.is_empty()
-        && !payload
-            .scope
-            .starts_with(&format!("{}.", rhex.intent.scope))
-    {
+    if !is_direct_child_scope(&rhex.intent.scope, &payload.scope) {
         bail!(
-            "The `scope:request` is not for a sub scope of this one: {}",
-            rhex.intent.scope
-        )
+            "The `scope:request` target `{}` must be a direct child of `{}`",
+            payload.scope,
+            if rhex.intent.scope.is_empty() { "-root-" } else { &rhex.intent.scope }
+        );
     }
     if rhex.intent.scope == "self" {
         let expected = Scope::self_scope_name(&rhex.intent.author);
@@ -241,6 +254,16 @@ mod tests {
         }
         scope.sigil_to_endpoint.insert(issuer_sigil, ep);
         (dir, enc, issuer_sigil, scope)
+    }
+
+    #[test]
+    fn direct_child_scope_rejects_grandparent_or_unrelated() {
+        assert!(is_direct_child_scope("", "motor"));
+        assert!(!is_direct_child_scope("", "motor.h0d0"));
+        assert!(!is_direct_child_scope("", ""));
+        assert!(is_direct_child_scope("motor", "motor.h0d0"));
+        assert!(!is_direct_child_scope("motor", "motor.h0d0.nameplate"));
+        assert!(!is_direct_child_scope("lens", "other.sub"));
     }
 
     #[test]
