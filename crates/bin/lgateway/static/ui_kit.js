@@ -298,15 +298,40 @@
   // ==========================================================================
   // 4. FORM WIDGET RENDERERS (`draw*` / `renderFields`)
   // ==========================================================================
+  function coerceNumeric(val, fallback = 0) {
+    if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
+    if (typeof val === "boolean") return val ? 1 : 0;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (!trimmed) return fallback;
+      const direct = Number(trimmed);
+      if (Number.isFinite(direct)) return direct;
+      const parsed = parseFloat(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return fallback;
+  }
+
+  function hasNumericValue(val) {
+    if (typeof val === "number") return Number.isFinite(val);
+    if (typeof val === "boolean") return true;
+    if (typeof val === "string") {
+      const t = val.trim();
+      return t.length > 0 && Number.isFinite(parseFloat(t));
+    }
+    return false;
+  }
+
   const renderers = {
     default(f, ctx) {
-      const k = f.kind || "text";
+      const rawK = (f.kind || f.data_type || f.widget?.data_type || "string").toLowerCase();
+      const k = rawK === "text" ? "string" : rawK;
       if (k === "boolean") return renderers.toggle(f, ctx);
       const m = toneMeta(f, ctx);
       const borderStyle = m.tone === "normal" ? "" : `style="border-color:var(--t-color)"`;
       if (k === "json" || k === "pubkey_list") {
         const val = k === "json"
-          ? JSON.stringify(f.default_value ?? [], null, 2)
+          ? (typeof f.default_value === "string" ? f.default_value : JSON.stringify(f.default_value ?? [], null, 2))
           : Array.isArray(f.default_value) ? f.default_value.join(", ") : String(f.default_value ?? "");
         return `
           <div class="${m.toneCls} h-full flex flex-col justify-center">
@@ -314,25 +339,50 @@
             <textarea rows="2" data-tpl-field="${esc(f.name)}" data-tpl-kind="${esc(k)}" ${m.roAttr} ${borderStyle} class="lg-input mono">${esc(val)}</textarea>
           </div>`;
       }
+      const isInt = k === "number" || k === "int" || k === "integer";
+      const isFloat = k === "float" || k === "decimal" || k === "double";
+      const inputType = isInt || isFloat ? "number" : "text";
+      const stepAttr = isFloat ? 'step="any"' : isInt ? 'step="1"' : "";
+      let valAttr = f.default_value === null || f.default_value === undefined
+        ? ""
+        : (typeof f.default_value === "object" ? JSON.stringify(f.default_value) : String(f.default_value));
+      if (inputType === "number") {
+        valAttr = hasNumericValue(f.default_value) ? String(coerceNumeric(f.default_value, "")) : "";
+      }
       return `
         <div class="${m.toneCls} h-full flex flex-col justify-center">
           <label class="block text-xs mb-1">${m.icon}${esc(f.label)}${m.badge} <span class="lg-muted mono">(${esc(k)})</span></label>
-          <input type="${k === "number" ? "number" : "text"}" data-tpl-field="${esc(f.name)}" data-tpl-kind="${esc(k)}" value="${esc(f.default_value ?? "")}" ${m.roAttr} ${borderStyle} class="lg-input mono" />
+          <input type="${inputType}" ${stepAttr} data-tpl-field="${esc(f.name)}" data-tpl-kind="${esc(k)}" value="${esc(valAttr)}" ${m.roAttr} ${borderStyle} class="lg-input mono" />
         </div>`;
+    },
+
+    input(f, ctx) {
+      return renderers.default(f, ctx);
     },
 
     slider(f, ctx) {
       const m = toneMeta(f, ctx);
-      const min = f.widget?.min ?? 0, max = f.widget?.max ?? 100, step = f.widget?.step ?? 1;
-      const val = f.default_value ?? min;
+      const min = coerceNumeric(f.widget?.min, 0);
+      const rawMax = coerceNumeric(f.widget?.max, 100);
+      const max = rawMax >= min ? rawMax : min + 100;
+      const kind = (f.kind || f.data_type || "number").toLowerCase();
+      const rawStep = f.widget?.step;
+      const hasVal = hasNumericValue(f.default_value);
+      const val = hasVal ? coerceNumeric(f.default_value, min) : min;
+      const step = rawStep !== undefined && rawStep !== ""
+        ? coerceNumeric(rawStep, 1)
+        : (kind === "float" || kind === "decimal" || !Number.isInteger(val) ? "any" : 1);
+      const sliderPos = Math.min(max, Math.max(min, val));
+      const readoutText = hasVal ? val : "—";
+      const outKind = kind === "float" || kind === "decimal" || kind === "double" ? kind : "number";
       return `
         <div class="lg-tone-box ${m.toneCls} p-2.5 space-y-1.5 h-full flex flex-col justify-center">
           <div class="flex items-center justify-between text-xs">
             <span>${m.icon}${esc(f.label)}${m.badge}</span>
-            <span class="mono font-semibold" style="color:var(--t-color)" data-slider-readout="${esc(f.name)}">${esc(val)}</span>
+            <span class="mono font-semibold" style="color:var(--t-color)" data-slider-readout="${esc(f.name)}">${esc(readoutText)}</span>
           </div>
-          <input type="range" min="${min}" max="${max}" step="${step}" value="${esc(val)}"
-            data-tpl-field="${esc(f.name)}" data-tpl-kind="number" data-widget-slider="${esc(f.name)}" ${m.roAttr}
+          <input type="range" min="${min}" max="${max}" step="${step}" value="${esc(sliderPos)}"
+            data-tpl-field="${esc(f.name)}" data-tpl-kind="${esc(outKind)}" data-widget-slider="${esc(f.name)}" ${m.roAttr}
             class="w-full cursor-pointer" style="accent-color:var(--t-color)" />
           <div class="flex justify-between text-[10px] lg-muted mono"><span>${min}</span><span>${max}</span></div>
         </div>`;
@@ -340,15 +390,23 @@
 
     dial(f, ctx) {
       const m = toneMeta(f, ctx);
-      const min = Number(f.widget?.min ?? 0), max = Number(f.widget?.max ?? 100), step = Number(f.widget?.step ?? 1);
+      const min = coerceNumeric(f.widget?.min, 0);
+      const rawMax = coerceNumeric(f.widget?.max, 100);
+      const max = rawMax >= min ? rawMax : min + 100;
+      const kind = (f.kind || f.data_type || "number").toLowerCase();
+      const step = coerceNumeric(f.widget?.step, kind === "float" || kind === "decimal" ? 0.1 : 1) || 1;
       const unit = f.widget?.unit ? ` ${esc(f.widget.unit)}` : "";
-      const val = Number(f.default_value ?? min);
-      const angle = -135 + (max > min ? (val - min) / (max - min) : 0) * 270;
+      const hasVal = hasNumericValue(f.default_value);
+      const val = hasVal ? coerceNumeric(f.default_value, min) : min;
+      const pct = max > min ? Math.min(1, Math.max(0, (val - min) / (max - min))) : 0;
+      const angle = -135 + pct * 270;
+      const readoutText = hasVal ? val : "—";
+      const outKind = kind === "float" || kind === "decimal" || kind === "double" ? kind : "number";
       return `
         <div class="lg-tone-box ${m.toneCls} p-3 flex items-center justify-between gap-4 h-full" data-widget-dial-root="${esc(f.name)}" data-min="${min}" data-max="${max}" data-step="${step}">
           <div>
             <div class="text-xs font-medium">${m.icon}${esc(f.label)}${m.badge}</div>
-            <div class="text-sm font-semibold mono mt-0.5" style="color:var(--t-color)"><span data-dial-readout="${esc(f.name)}">${val}</span>${unit}</div>
+            <div class="text-sm font-semibold mono mt-0.5" style="color:var(--t-color)"><span data-dial-readout="${esc(f.name)}">${esc(readoutText)}</span>${unit}</div>
             <div class="flex items-center gap-1.5 mt-2 ${m.ro ? "hidden" : ""}">
               <button type="button" data-dial-dec="${esc(f.name)}" class="lg-btn lg-btn-secondary px-2 py-0.5">−</button>
               <button type="button" data-dial-inc="${esc(f.name)}" class="lg-btn lg-btn-secondary px-2 py-0.5">+</button>
@@ -361,7 +419,7 @@
               <circle cx="32" cy="32" r="4" fill="var(--t-color)" />
             </g>
           </svg>
-          <input type="hidden" data-tpl-field="${esc(f.name)}" data-tpl-kind="number" value="${val}" />
+          <input type="hidden" data-tpl-field="${esc(f.name)}" data-tpl-kind="${esc(outKind)}" value="${esc(val)}" />
         </div>`;
     },
 
@@ -412,7 +470,11 @@
 
     tag_chips(f, ctx) {
       const m = toneMeta(f, ctx);
-      const initial = Array.isArray(f.default_value) ? f.default_value : [];
+      const initial = Array.isArray(f.default_value)
+        ? f.default_value.map((x) => String(x).trim()).filter(Boolean)
+        : typeof f.default_value === "string"
+        ? f.default_value.split(",").map((s) => s.trim()).filter(Boolean)
+        : (f.default_value !== undefined && f.default_value !== null && f.default_value !== "" ? [String(f.default_value)] : []);
       return `
         <div class="${m.toneCls} space-y-1.5" data-widget-chips="${esc(f.name)}" data-ro="${m.ro ? "1" : "0"}">
           <label class="block text-xs">${m.icon}${esc(f.label)}${m.badge}</label>
@@ -945,10 +1007,11 @@
       const readout = root.querySelector(`[data-dial-readout="${name}"]`);
       const needle = root.querySelector(`[data-dial-needle="${name}"]`);
       const setVal = (next) => {
-        const clamped = Math.min(max, Math.max(min, next));
+        const safeNext = Number.isFinite(next) ? next : min;
+        const clamped = Math.min(max, Math.max(min, Math.round(safeNext * 1e6) / 1e6));
         hidden.value = clamped;
         if (readout) readout.textContent = clamped;
-        const pct = max > min ? (clamped - min) / (max - min) : 0;
+        const pct = max > min ? Math.min(1, Math.max(0, (clamped - min) / (max - min))) : 0;
         if (needle) needle.setAttribute("transform", `rotate(${-135 + pct * 270} 32 32)`);
       };
       root.querySelector(`[data-dial-dec="${name}"]`)?.addEventListener("click", () => setVal(Number(hidden.value) - step));
@@ -978,10 +1041,14 @@
       const redraw = () => {
         hidden.value = JSON.stringify(chips);
         list.innerHTML = "";
+        if (!chips.length && isRo) {
+          list.innerHTML = '<span class="text-xs lg-muted">No tags</span>';
+          return;
+        }
         chips.forEach((c, idx) => {
           const pill = document.createElement("span");
-          pill.className = "lg-pill lg-pill-on mono inline-flex items-center gap-1";
-          pill.innerHTML = isRo ? esc(c) : `${esc(c)} <button type="button">&times;</button>`;
+          pill.className = "lg-pill lg-pill-on mono inline-flex items-center gap-1 px-2 py-0.5 text-[11px]";
+          pill.innerHTML = isRo ? esc(c) : `${esc(c)} <button type="button" class="hover:opacity-75">&times;</button>`;
           if (!isRo) pill.querySelector("button").addEventListener("click", () => { chips.splice(idx, 1); redraw(); });
           list.appendChild(pill);
         });
@@ -1207,7 +1274,11 @@
     container.querySelectorAll("[data-tpl-field]").forEach((el) => {
       const key = el.dataset.tplField, kind = el.dataset.tplKind || "text";
       if (el.type === "checkbox" || kind === "boolean") obj[key] = el.checked;
-      else if (kind === "number") obj[key] = Number(el.value);
+      else if (kind === "number" || kind === "int" || kind === "integer") {
+        obj[key] = el.value === "" ? null : Math.trunc(Number(el.value));
+      } else if (kind === "float" || kind === "decimal" || kind === "double") {
+        obj[key] = el.value === "" ? null : Number(el.value);
+      }
       else if (kind === "json") { try { obj[key] = JSON.parse(el.value || "null"); } catch (_) { obj[key] = el.value; } }
       else if (kind === "pubkey_list") obj[key] = el.value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
       else obj[key] = el.value;

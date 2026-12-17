@@ -1,0 +1,26 @@
+{
+  "config": "./falcon-swarm/config.json",
+  "bind": "127.0.0.1",
+  "port": 1984,
+  "root": "./falcon-swarm/",
+  "enclave": "./falcon-swarm/keys/",
+  "usher_key": "6t7p-k2w3-tj20-gfka",
+  "i_am": "./falcon-swarm/iam.cbor",
+  "scopes": "./falcon-swarm/scopes/",
+  "usher_map": "./falcon-swarm/ushers.cbor",
+  "trans_registry": "./falcon-swarm/trans.cbor",
+  "trans_store": "./falcon-swarm/trans/",
+  "bootstrap": "./falcon-swarm/bootstrap/",
+  "auto_approve": false,
+  "rate_limits": {
+    "enabled": true,
+    "min_delta_micromarks": 1161,
+    "sample_window": 8,
+    "max_records_per_sync": 64,
+    "cooldown_micromarks": 348173,
+    "cooldown_backoff_multiplier": 2,
+    "max_cooldown_micromarks": 3481728,
+    "exempt_scopes": [""],
+    "per_scope": {}
+  }
+}

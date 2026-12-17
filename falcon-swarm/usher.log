@@ -1,0 +1,127 @@
+[INFO ] [usher-iroh] boot    | Lattice Usher Daemon (iroh)
+[DEBUG] [usher-iroh] config  | loading ./falcon-swarm/config.json
+[DEBUG] [usher-iroh] boot    | starting listener
+[DEBUG] [usher-iroh] transform | transforms disabled on this node (enable_transforms=false)
+Loading scopes from ./falcon-swarm/scopes/
+[OK   ] [usher-iroh] lattice | 1 scope(s) loaded
+[DEBUG] [usher-iroh] init    | usher map missing, initializing
+[DEBUG] [usher-iroh] init    | loaded usher map
+[DEBUG] [usher-iroh] init    | I Am missing, initializing
+[DEBUG] [usher-iroh] init    | loaded I Am
+[DEBUG] [usher-iroh] enclave | 1 key(s) verified
+[OK   ] [usher-iroh] storage | medium=Disk diskless=false quota=11.10 GiB / total=228.27 GiB (used=0 B)
+[OK   ] [usher-iroh] net     | endpoint 💠6t7p-k2w3-tj20-gfka (n3QgIuJ-47JKkj7bGd53SZXkZWKWLoUzQsmcGeWet_8) [10.0.0.222:61728]
+[DEBUG] [usher-iroh] gossip  | joined -root- (1 peer(s))
+[INFO ] [usher-iroh] gossip  | subscribed to 1 scope(s)
+[INFO ] [usher-iroh] gossip  | subscribed to 1 scope(s)
+[DEBUG] [usher-iroh] net     | conn ep:TAJZ-EH6S-N9MC-Y60X
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:Q3PA-EKGR-ZXDH-9NH1
+[INFO ] [usher-iroh] rpc     | 1 req [usher(lattice:genesis)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(lattice:genesis)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:lattice:genesis)]
+Zeroing time at 1797452340918
+Current Time: GT[0.00.00@000.028.213]
+[OK   ] [usher-iroh] append  | -root- lattice:genesis -> c483e681
+[DEBUG] [usher-iroh] net     | conn ep:8XPJ-BQT1-YBAY-1VPV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:JWK2-MWYJ-ST2Z-KDBH
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:policy:set)]
+[OK   ] [usher-iroh] append  | -root- policy:set -> 719f866e
+[DEBUG] [usher-iroh] net     | conn ep:JGN7-S3SQ-1EMV-B9D7
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:4ZN3-V0NJ-HNQM-JFRX
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:key:grant)]
+[OK   ] [usher-iroh] append  | -root- key:grant -> a2624938
+[DEBUG] [usher-iroh] net     | conn ep:SA5Q-AS11-XXV2-46WW
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:82SJ-M1NG-MRYZ-GG5N
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:usher:assign)]
+[OK   ] [usher-iroh] append  | -root- usher:assign -> 96f6cb17
+[DEBUG] [usher-iroh] net     | conn ep:XHGG-BG0Z-65ZZ-XB55
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:1NDK-0391-PY2R-G6E5
+[INFO ] [usher-iroh] rpc     | 1 req [usher(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(scope:request)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:scope:request)]
+[OK   ] [usher-iroh] append  | -root- scope:request -> f0eb7685
+[OK   ] [usher-iroh] append  | -root- scope:create (auto) -> 05661c3d
+[OK   ] [usher-iroh] append  | swarm scope:genesis (auto) -> 6b76102e
+[DEBUG] [usher-iroh] net     | conn ep:7QTT-GF2W-74DZ-8R6J
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:HP15-5B30-TEJK-G3AF
+[INFO ] [usher-iroh] rpc     | 1 req [usher(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(policy:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:policy:set)]
+[OK   ] [usher-iroh] append  | swarm policy:set -> d87ae5fc
+[DEBUG] [usher-iroh] net     | conn ep:7GB4-1TDV-93HG-D9YV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:P8XM-MYE1-052A-038P
+[INFO ] [usher-iroh] rpc     | 1 req [usher(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(key:grant)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:key:grant)]
+[OK   ] [usher-iroh] append  | swarm key:grant -> 8c3a7aac
+[DEBUG] [usher-iroh] net     | conn ep:PDJP-9YSH-C5MQ-YRPR
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[DEBUG] [usher-iroh] net     | conn ep:MSC3-7995-ZP1Y-NCQK
+[INFO ] [usher-iroh] rpc     | 1 req [usher(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(usher:assign)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:usher:assign)]
+[OK   ] [usher-iroh] append  | swarm usher:assign -> 8efe1e20
+[DEBUG] [usher-iroh] net     | conn ep:5GTR-D3EM-R3FX-NP1K
+[DEBUG] [usher-iroh] net     | conn ep:5GTR-D3EM-R3FX-NP1K
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [usher(swarm:init)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:policy)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(swarm:init)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:init)]
+[OK   ] [usher-iroh] append  | swarm swarm:init -> ed325d6a
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [usher(record:data)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:policy)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(record:data)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:record:data)]
+[OK   ] [usher-iroh] append  | swarm record:data -> 36b91365
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[DEBUG] [usher-iroh] net     | conn ep:2PES-HNRB-YHC3-DG1M
+[DEBUG] [usher-iroh] net     | conn ep:2PES-HNRB-YHC3-DG1M
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [usher(record:data)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:policy)]
+[INFO ] [usher-iroh] rpc     | 1 req [quorum(record:data)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:record:data)]
+[OK   ] [usher-iroh] append  | swarm record:data -> 723fbd43
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
+[INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]

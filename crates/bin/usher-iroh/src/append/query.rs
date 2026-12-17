@@ -87,7 +87,23 @@ pub async fn submit_query_rhex(
             });
         }
     }
-    let result = query::process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await?;
+    let result = match query::process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await {
+        Ok(res) => res,
+        Err(e) => {
+            let msg = e.to_string();
+            lattice::util::log::warn("query", format!("{}:{} failed: {msg}", lattice::util::log::scope_label(&rhex.intent.scope), rhex.intent.rt));
+            let status = if msg.contains("Alias") {
+                CheckStatus::AliasNotResolved(msg)
+            } else {
+                CheckStatus::QueryFailed(msg)
+            };
+            return Ok(ChatterResponse {
+                version: 0,
+                response: ChatterResponseType::Rejected(vec![status]),
+                payload: vec![],
+            });
+        }
+    };
     record_delay(&rhex.intent.scope, &rhex.intent.author, &rhex.intent.rt, time, delay_tracker).await;
     Ok(ChatterResponse {
         version: 0,

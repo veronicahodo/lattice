@@ -269,6 +269,11 @@ pub enum CheckStatus {
     },
     CurrentHashNotSet,
     RhexBloated(usize),
+
+    // **** ALIAS / QUERY RELATED ****
+    AliasNotResolved(String),
+    InvalidAliasTarget(String),
+    QueryFailed(String),
 }
 
 impl fmt::Display for CheckStatus {
@@ -366,6 +371,9 @@ impl fmt::Display for CheckStatus {
                 "Time reversal is beyond acceptable. Presented {}, previous {}",
                 presented, prev
             ),
+            CheckStatus::AliasNotResolved(msg) => write!(f, "{}", msg),
+            CheckStatus::InvalidAliasTarget(msg) => write!(f, "Invalid alias target: {}", msg),
+            CheckStatus::QueryFailed(msg) => write!(f, "Query failed: {}", msg),
             CheckStatus::Unknown => write!(f, "Unknown error"),
             CheckStatus::Unsupported => write!(f, "Unsupported action"),
         }

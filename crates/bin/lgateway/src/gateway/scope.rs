@@ -55,8 +55,29 @@ pub async fn get_keys(
 
     let default_usher = URL_SAFE_NO_PAD.encode(state.default_usher.as_bytes());
     drop(enclave);
+    let ushers = state
+        .usher_pool
+        .known_ushers(state.default_usher)
+        .await
+        .into_iter()
+        .enumerate()
+        .map(|(idx, pk)| StoredKeyInfo {
+            label: if pk == state.default_usher {
+                "Default Usher".to_string()
+            } else {
+                format!("Usher #{}", idx + 1)
+            },
+            pubkey: URL_SAFE_NO_PAD.encode(pk.as_bytes()),
+            sigil: log::short_key(&pk),
+            role: if pk == state.default_usher {
+                "default".to_string()
+            } else {
+                "usher".to_string()
+            },
+        })
+        .collect();
     let genesis_ms = resolve_genesis_ms(&state).await;
-    Ok(Json(GetKeysResponse { keys, genesis_ms, default_usher }))
+    Ok(Json(GetKeysResponse { keys, ushers, genesis_ms, default_usher }))
 }
 
 /// `POST /scope/{name}/head` -> Submits a `query:head` R⬢ to the Usher.
@@ -183,6 +204,14 @@ pub async fn post_scope(
     let Some(first) = responses.first() else {
         return Err(GatewayError::Internal("Empty response from Usher".into()));
     };
+    if let ChatterResponseType::Rejected(reasons) = &first.response {
+        let msg = reasons
+            .iter()
+            .map(|r| r.to_string())
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(GatewayError::BadRequest(msg));
+    }
 
     let rhex = first
         .payload

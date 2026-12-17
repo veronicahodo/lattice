@@ -66,6 +66,7 @@
     activeTab: "scope",
     sidebarExpanded: false,
     keys: [],
+    ushers: [],
     activeAuthorKey: (function () { try { return localStorage.getItem("lg_author_key") || localStorage.getItem("lg_browsing_key") || ""; } catch (_) { return ""; } })(),
     activeUsherKey: (function () { try { return localStorage.getItem("lg_usher_key") || ""; } catch (_) { return ""; } })(),
     browsingKey: (function () { try { return localStorage.getItem("lg_browsing_key") || localStorage.getItem("lg_author_key") || ""; } catch (_) { return ""; } })(),
@@ -109,15 +110,68 @@
     UI.setTheme(prefersLight ? "business" : "darkPurple");
   }
 
+  const FRIENDLY_ERROR_MAP = [
+    [/RtNotAllowed/i, "Record type is not allowed by this scope's policy."],
+    [/AccessDenied/i, "Permission denied: your active key is not authorized for this action."],
+    [/NotUsherForThisScope/i, "The selected usher does not manage this scope."],
+    [/InvalidUsher/i, "Invalid usher endpoint selected."],
+    [/ScopeRevoked/i, "This scope has been revoked."],
+    [/PrevHashMismatch/i, "Scope head changed before submission — refresh and try again."],
+    [/CurrentHashMismatch|CurrentHashNotSet/i, "Record hash verification failed."],
+    [/QuorumCountUnder/i, "Not enough quorum ushers signed this record."],
+    [/ObserverCountUnder/i, "Not enough observer ushers signed this record."],
+    [/SignatureInvalid|SignatureNotInWindow/i, "Signature verification failed or expired."],
+    [/DelayNotMet/i, "Submission cooldown delay has not elapsed yet."],
+    [/DataBloated|RhexBloated/i, "Record payload exceeds the maximum allowed size."],
+    [/DataIncorrectType|DataFailedCborDecode/i, "Record data format does not match what this record type expects."],
+    [/SchemaFailed/i, "Record data failed schema validation."],
+    [/SchemaNotFound/i, "Referenced schema could not be found."],
+    [/AliasNotResolved/i, "Alias could not be resolved on this scope."],
+    [/InvalidAliasTarget/i, "Alias must point to an existing record in the same scope."],
+    [/TimeReversal/i, "Record timestamp is earlier than the previous record."],
+    [/NonceReused/i, "Duplicate submission detected (nonce already used)."],
+    [/InvalidScope/i, "Invalid scope name."],
+    [/InvalidRt/i, "Invalid record type format."],
+    [/Failed to fetch|NetworkError/i, "Could not reach the LGateway server."],
+  ];
+
+  function unwrapErrorText(raw) {
+    let text = String(raw ?? "").trim();
+    const jsonMatch = text.match(/\{\s*"error"\s*:\s*"([^"]+)"\s*\}/);
+    if (jsonMatch) {
+      text = text.replace(jsonMatch[0], jsonMatch[1]);
+    }
+    return text;
+  }
+
+  function humanizeError(raw) {
+    let text = unwrapErrorText(raw);
+    for (const [pattern, friendly] of FRIENDLY_ERROR_MAP) {
+      if (pattern.test(text)) {
+        const prefixMatch = text.match(/^([^:]{3,40}:)\s*/);
+        const prefix = prefixMatch && !/rejected|error/i.test(prefixMatch[1]) ? `${prefixMatch[1]} ` : "";
+        return `${prefix}${friendly}`;
+      }
+    }
+    return text
+      .replace(/(?:AuthorSign|UsherSign|QuorumSign|ObserverSign|Submit) rejected:\s*/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function showToast(message, type = "info") {
     const container = document.getElementById("toastContainer");
     if (!container) return;
     const el = document.createElement("div");
     el.className = "lg-card px-4 py-2.5 text-xs font-medium shadow-xl";
     el.style.borderColor = type === "error" ? "var(--lg-critical)" : "var(--lg-accent)";
-    el.textContent = message;
+    el.style.cursor = "pointer";
+    el.title = "Click to dismiss";
+    el.textContent = type === "error" ? humanizeError(message) : String(message ?? "");
+    el.addEventListener("click", () => el.remove());
     container.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    const durationMs = type === "error" ? 7000 : 6000;
+    setTimeout(() => el.remove(), durationMs);
   }
 
   function countResponseRecords(data) {
@@ -232,7 +286,7 @@
       if (!res.ok) {
         entry.records = 0;
         finalizeCommsEntry(entry);
-        throw new Error((await res.text()) || `HTTP ${res.status}`);
+        throw new Error(unwrapErrorText(await res.text()) || `HTTP ${res.status}`);
       }
       const data = res.status === 204 ? null : await res.json();
       if (data && data.genesis_ms) {
@@ -484,7 +538,7 @@
               <select id="modalAuthorSelect" class="lg-input mono"></select>
             </div>
             <div>
-              <label class="block text-xs lg-muted mb-1">Target Usher Key</label>
+              <label class="block text-xs lg-muted mb-1">Target Usher (Endpoint ID)</label>
               <select id="modalUsherSelect" class="lg-input mono"></select>
             </div>
             <div class="flex justify-end pt-2">${UI.drawButton({ id: "applyKeysModalBtn", label: "Save Keys" })}</div>
@@ -545,45 +599,52 @@
 
   function updateActiveKeyBadge() {
     const authorKey = state.keys.find((k) => k.pubkey === (state.activeAuthorKey || state.browsingKey)) || state.keys[0];
-    const usherKey = state.keys.find((k) => k.pubkey === (state.activeUsherKey || state.defaultUsher));
+    const usherKey = state.ushers.find((u) => u.pubkey === (state.activeUsherKey || state.defaultUsher)) || state.ushers[0];
     const authEl = document.getElementById("globalAuthorSigil");
     const ushEl = document.getElementById("globalUsherSigil");
     if (authEl) authEl.textContent = authorKey ? authorKey.sigil : "💠—";
-    if (ushEl) ushEl.textContent = usherKey ? usherKey.sigil : "💠—";
+    if (ushEl) ushEl.textContent = usherKey ? usherKey.sigil : "ep:—";
   }
 
-  function populateKeyDropdowns(keys) {
+  function populateKeyDropdowns(keys, ushers) {
     state.keys = keys || [];
-    const fill = (id, incDef) => {
+    state.ushers = Array.isArray(ushers) && ushers.length
+      ? ushers
+      : (state.defaultUsher
+          ? [{ label: "Default Usher", pubkey: state.defaultUsher, sigil: `ep:${state.defaultUsher.slice(0, 8)}`, role: "default" }]
+          : []);
+    const fill = (id, list, incDef) => {
       const sel = document.getElementById(id);
       if (!sel) return;
       sel.innerHTML = incDef ? '<option value="">Default (scope usher)</option>' : "";
-      state.keys.forEach((k) => {
+      list.forEach((k) => {
         const opt = document.createElement("option");
         opt.value = k.pubkey;
         opt.textContent = `${k.sigil} ${k.label} (${k.role})`;
         sel.appendChild(opt);
       });
     };
-    fill("browsingKeySelect", true);
+    fill("browsingKeySelect", state.keys, true);
     const bkSel = document.getElementById("browsingKeySelect");
     if (bkSel) bkSel.value = state.browsingKey || "";
     const bkFound = state.keys.find((k) => k.pubkey === state.browsingKey);
     const bkLbl = document.getElementById("activeBrowsingKeyLabel");
     if (bkLbl) bkLbl.textContent = bkFound ? bkFound.sigil : "Key";
-    fill("modalAuthorSelect", false);
-    fill("modalUsherSelect", false);
+    fill("modalAuthorSelect", state.keys, false);
+    fill("modalUsherSelect", state.ushers, false);
     const validPubs = new Set(state.keys.map((k) => k.pubkey));
+    const validUsherPubs = new Set(state.ushers.map((u) => u.pubkey));
     if ((!state.activeAuthorKey || !validPubs.has(state.activeAuthorKey)) && state.keys[0]) {
       state.activeAuthorKey = state.keys[0].pubkey;
     }
     if (!state.browsingKey || !validPubs.has(state.browsingKey)) {
       state.browsingKey = state.activeAuthorKey || state.keys[0]?.pubkey || "";
     }
-    if (!state.activeUsherKey || !validPubs.has(state.activeUsherKey)) {
-      state.activeUsherKey = (state.defaultUsher && validPubs.has(state.defaultUsher))
+    if (!state.activeUsherKey || !validUsherPubs.has(state.activeUsherKey)) {
+      state.activeUsherKey = (state.defaultUsher && validUsherPubs.has(state.defaultUsher))
         ? state.defaultUsher
-        : (state.defaultUsher || state.keys[0]?.pubkey || "");
+        : (state.ushers[0]?.pubkey || state.defaultUsher || "");
+      try { localStorage.setItem("lg_usher_key", state.activeUsherKey); } catch (_) {}
     }
     updateActiveKeyBadge();
     global.dispatchEvent(new CustomEvent("lg:keys-updated", { detail: state.keys }));
@@ -595,9 +656,8 @@
       if (data.genesis_ms) global.LGatewayTime?.setGenesisMs?.(data.genesis_ms);
       if (data.default_usher) {
         state.defaultUsher = data.default_usher;
-        if (!state.activeUsherKey) state.activeUsherKey = data.default_usher;
       }
-      populateKeyDropdowns(data.keys || []);
+      populateKeyDropdowns(data.keys || [], data.ushers || []);
     } catch (err) {
       showToast(`Failed to load keys: ${err.message}`, "error");
     }
@@ -706,6 +766,7 @@
   global.LGateway.Shell = {
     state,
     showToast,
+    humanizeError,
     trackedFetch,
     getLocalLogChain,
     clearLocalLogChain,

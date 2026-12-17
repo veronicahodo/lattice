@@ -146,6 +146,7 @@
     const isKeyRt = (rt) =>
       rt === "value:set" || rt === "lattice:genesis" || rt === "scope:genesis" || rt === "record:data" || rt === "comms:request" || rt === "comms:error";
     return ordered.map((item) => ({
+      curr: item.curr || "",
       at: item.context?.at || 0,
       tick: Array.isArray(item.context?.s) && item.context.s.length >= 2 ? item.context.s[1] : undefined,
       rt: item.intent?.rt || "record",
@@ -291,8 +292,23 @@
       for (const it of items) {
         if (it.intent?.rt === "alias:set") {
           const dv = it.data_view?.json || {};
-          const lbl = String(dv.label || "").replace(/^@/, "").toLowerCase();
-          if (lbl === aliasName && dv.address) aliasTarget = String(dv.address).toLowerCase();
+          let lbl = String(dv.label || "").replace(/^@/, "").toLowerCase();
+          let addr = dv.address ? String(dv.address) : "";
+          if ((!lbl || !addr) && Array.isArray(it.display)) {
+            const flat = [];
+            const walkDisp = (arr) => arr.forEach((x) => (Array.isArray(x?.entries) ? walkDisp(x.entries) : flat.push(x)));
+            walkDisp(it.display);
+            const lf = flat.find((f) => f?.name === "label");
+            const af = flat.find((f) => f?.name === "address");
+            if (lf?.default_value) lbl = String(lf.default_value).replace(/^@/, "").toLowerCase();
+            if (Array.isArray(af?.default_value) && af.default_value.length === 32) {
+              const b64 = btoa(String.fromCharCode(...af.default_value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+              addr = b64;
+            } else if (af?.default_value) {
+              addr = String(af.default_value);
+            }
+          }
+          if (lbl === aliasName && addr) aliasTarget = addr.toLowerCase();
         }
       }
       if (aliasTarget) {
@@ -344,13 +360,20 @@
     if (rule.disabled_when !== undefined && val === rule.disabled_when) return "disabled";
     if (rule.critical_when !== undefined && val === rule.critical_when) return "critical";
     if (rule.warn_when !== undefined && val === rule.warn_when) return "warn";
-    if (typeof val === "number") {
-      if (rule.disabled_above !== undefined && val > rule.disabled_above) return "disabled";
-      if (rule.disabled_below !== undefined && val < rule.disabled_below) return "disabled";
-      if (rule.critical_above !== undefined && val > rule.critical_above) return "critical";
-      if (rule.critical_below !== undefined && val < rule.critical_below) return "critical";
-      if (rule.warn_above !== undefined && val > rule.warn_above) return "warn";
-      if (rule.warn_below !== undefined && val < rule.warn_below) return "warn";
+    const numVal = typeof val === "number"
+      ? val
+      : (typeof val === "boolean"
+          ? (val ? 1 : 0)
+          : (typeof val === "string" && val.trim() !== "" && Number.isFinite(parseFloat(val))
+              ? parseFloat(val)
+              : NaN));
+    if (Number.isFinite(numVal)) {
+      if (rule.disabled_above !== undefined && numVal > rule.disabled_above) return "disabled";
+      if (rule.disabled_below !== undefined && numVal < rule.disabled_below) return "disabled";
+      if (rule.critical_above !== undefined && numVal > rule.critical_above) return "critical";
+      if (rule.critical_below !== undefined && numVal < rule.critical_below) return "critical";
+      if (rule.warn_above !== undefined && numVal > rule.warn_above) return "warn";
+      if (rule.warn_below !== undefined && numVal < rule.warn_below) return "warn";
     }
     return rule.tone || "normal";
   }
@@ -1346,7 +1369,24 @@
       const scopeSlug = encodeURIComponent(cleanScope || "-root-");
       const cacheKey = `${cleanScope || "-root-"}::${asKey || ""}`;
       const forceRefresh = Boolean(opts && opts.forceRefresh);
-      const cached = !identifiers.length && !forceRefresh ? readPersistedScopeCache(cacheKey) : null;
+      const aliasId =
+        identifiers.length === 1 && String(identifiers[0] || "").trim().startsWith("@")
+          ? String(identifiers[0]).trim()
+          : null;
+      const effectiveIdentifiers = aliasId ? [] : identifiers;
+      let aliasTargetCurr = null;
+      if (aliasId) {
+        const aliasResp = await Shell.apiPost(`/scope/${scopeSlug}`, {
+          scope: cleanScope,
+          identifiers: [aliasId],
+          as_key: asKey,
+        });
+        aliasTargetCurr = aliasResp?.rhex?.[0]?.curr || null;
+        if (!aliasTargetCurr) {
+          throw new Error(`Alias '${aliasId}' did not resolve to any record in '${cleanScope || "-root-"}'`);
+        }
+      }
+      const cached = !effectiveIdentifiers.length && !forceRefresh ? readPersistedScopeCache(cacheKey) : null;
 
       let items = [];
       let responseSummary = "";
@@ -1393,7 +1433,7 @@
       } else {
         const data = await Shell.apiPost(`/scope/${scopeSlug}`, {
           scope: cleanScope,
-          identifiers,
+          identifiers: effectiveIdentifiers,
           as_key: asKey,
         });
         items = normalizeScopeChain(data.rhex || []);
@@ -1437,11 +1477,22 @@
           })
           .catch(() => {});
       }
+      let targetStepIdx = steps.length ? steps.length - 1 : -1;
+      if (aliasId && aliasTargetCurr) {
+        const foundIdx = steps.findIndex((s) => s.curr === aliasTargetCurr);
+        if (foundIdx !== -1) {
+          targetStepIdx = foundIdx;
+          sbState.active.summary = `Scope '${cleanScope || "-root-"}' ${aliasId} (step ${foundIdx + 1}/${steps.length})`;
+          if (Shell.state.activeTab === "scope") {
+            Shell.setAddressBar?.(`${cleanScope || "-root-"}/${aliasId}`);
+          }
+        }
+      }
       sbState.active.timeSteps = steps;
-      sbState.active.selectedStepIdx = steps.length ? steps.length - 1 : -1;
+      sbState.active.selectedStepIdx = targetStepIdx;
       sbState.active.tabState = {};
 
-      if (!identifiers.length) {
+      if (!effectiveIdentifiers.length) {
         writePersistedScopeCache(cacheKey, {
           head: resolvedHead,
           items,

@@ -8,6 +8,7 @@
     scope: "swarm",
     scopeExists: false,
     canAppend: false,
+    canClaimSwarm: false,
     hasSwarmInit: false,
     statusMessage: "",
     nodes: [],
@@ -100,21 +101,31 @@
       }
     }
     if (!latestPolicy || !Array.isArray(latestPolicy.rules)) {
-      return { canAppend: false, groups: [...groups], reason: "No active policy:set on scope" };
+      return { canAppend: false, canClaimSwarm: false, groups: [...groups], reason: "No active policy:set on scope" };
     }
-    for (const rule of latestPolicy.rules) {
-      const rts = Array.isArray(rule.rt) ? rule.rt : [];
-      const matchesRt = rts.some((pat) => pat === "record:data" || pat === "swarm:init" || pat === "record:*" || pat === "*");
-      if (!matchesRt) continue;
-      const app = Array.isArray(rule.append) ? rule.append : [];
-      if (app.includes("*") || app.some((g) => groups.has(g))) {
-        return { canAppend: true, groups: [...groups], reason: "" };
+    const matchesPattern = (pat, targetRt) => {
+      if (pat === "*" || pat === targetRt) return true;
+      if (typeof pat === "string" && pat.endsWith(":*")) {
+        return targetRt.startsWith(pat.slice(0, -1));
       }
-    }
+      return false;
+    };
+    const allowsRt = (targetRt) => {
+      for (const rule of latestPolicy.rules) {
+        const rts = Array.isArray(rule.rt) ? rule.rt : (rule.rt ? [rule.rt] : []);
+        if (!rts.some((pat) => matchesPattern(pat, targetRt))) continue;
+        const app = Array.isArray(rule.append) ? rule.append : (rule.append ? [rule.append] : []);
+        if (app.includes("*") || app.some((g) => groups.has(g))) return true;
+      }
+      return false;
+    };
+    const canAppend = allowsRt("record:data");
+    const canClaimSwarm = allowsRt("swarm:init");
     return {
-      canAppend: false,
+      canAppend,
+      canClaimSwarm,
       groups: [...groups],
-      reason: `Key ${keyInfo.sigil || "(none)"} is not in a group allowed to append record:data`,
+      reason: canAppend ? "" : `Key ${keyInfo.sigil || "(none)"} is not in a group allowed to append record:data`,
     };
   }
 
@@ -122,7 +133,7 @@
     const el = document.getElementById("swarmScopeStatus");
     const submitBtn = document.getElementById("swarmInviteSubmitBtn");
     if (submitBtn) {
-      submitBtn.disabled = !swarmState.scopeExists || !swarmState.canAppend;
+      submitBtn.disabled = !swarmState.scopeExists || !swarmState.canAppend || (!swarmState.hasSwarmInit && !swarmState.canClaimSwarm);
       submitBtn.style.opacity = submitBtn.disabled ? "0.5" : "1";
       submitBtn.style.cursor = submitBtn.disabled ? "not-allowed" : "pointer";
     }
@@ -135,28 +146,35 @@
       </div>`;
       return;
     }
-    const claimBtnHtml = !swarmState.hasSwarmInit
-      ? `<button id="swarmClaimBtn" type="button" class="lg-btn lg-btn-primary px-2.5 py-1 text-[11px]" title="Drop a swarm:init record to claim this scope as a swarm">Claim Swarm</button>`
-      : "";
-    if (!swarmState.canAppend) {
+    if (!swarmState.hasSwarmInit && !swarmState.canClaimSwarm) {
       el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-warn)">
-        <span style="color:var(--lg-warn)" class="font-semibold">Scope <span class="mono">${esc(scLabel)}</span> is read-only for active key</span>
+        <span style="color:var(--lg-warn)" class="font-semibold">Scope <span class="mono">${esc(scLabel)}</span> cannot be claimed as a swarm</span>
+        <span class="lg-muted">Update <span class="mono">policy:set</span> on this scope to allow <span class="mono">swarm:init</span> or <span class="mono">swarm:*</span> for <span class="mono">${esc(swarmState.statusMessage || "your active key")}</span>.</span>
+      </div>`;
+      return;
+    }
+    if (!swarmState.hasSwarmInit && swarmState.canClaimSwarm) {
+      el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-accent)">
+        <span class="lg-accent-text font-semibold">Scope <span class="mono">${esc(scLabel)}</span> is unclaimed · Ready to initialize</span>
         <div class="flex items-center gap-2">
-          <span class="lg-muted">${esc(swarmState.statusMessage)}</span>
-          ${claimBtnHtml}
+          <span class="lg-muted mono">${esc(swarmState.statusMessage)}</span>
+          <button id="swarmClaimBtn" type="button" class="lg-btn lg-btn-primary px-2.5 py-1 text-[11px]" title="Drop a swarm:init record to claim this scope as a swarm">Claim Swarm</button>
         </div>
       </div>`;
       document.getElementById("swarmClaimBtn")?.addEventListener("click", claimSwarm);
       return;
     }
+    if (!swarmState.canAppend) {
+      el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-warn)">
+        <span style="color:var(--lg-warn)" class="font-semibold">Swarm <span class="mono">${esc(scLabel)}</span> is read-only for active key</span>
+        <span class="lg-muted">${esc(swarmState.statusMessage)} · Switch to an authorized key or update <span class="mono">policy:set</span>.</span>
+      </div>`;
+      return;
+    }
     el.innerHTML = `<div class="lg-surface-alt px-3 py-2 rounded flex flex-wrap items-center justify-between gap-2" style="border:1px solid var(--lg-accent)">
-      <span class="lg-accent-text font-semibold">✓ Scope <span class="mono">${esc(scLabel)}</span> ready · Append allowed${swarmState.hasSwarmInit ? "" : " (unclaimed)"}</span>
-      <div class="flex items-center gap-2">
-        <span class="lg-muted mono">${esc(swarmState.statusMessage)}</span>
-        ${claimBtnHtml}
-      </div>
+      <span class="lg-accent-text font-semibold">✓ Swarm <span class="mono">${esc(scLabel)}</span> active · Invites &amp; management enabled</span>
+      <span class="lg-muted mono">${esc(swarmState.statusMessage)}</span>
     </div>`;
-    document.getElementById("swarmClaimBtn")?.addEventListener("click", claimSwarm);
   }
 
   function renderSwarmSummary(container) {
@@ -609,6 +627,7 @@
       if (res.status && res.status !== 0 && !allItems.length) {
         swarmState.scopeExists = false;
         swarmState.canAppend = false;
+        swarmState.canClaimSwarm = false;
         swarmState.statusMessage = res.response || "Scope not found or query rejected";
         swarmState.records = [];
       } else {
@@ -616,6 +635,7 @@
         swarmState.hasSwarmInit = allItems.some((r) => r.intent?.rt === "swarm:init");
         const perm = computeCanAppendRecordData(allItems, keyInfo);
         swarmState.canAppend = perm.canAppend;
+        swarmState.canClaimSwarm = perm.canClaimSwarm;
         swarmState.statusMessage = perm.canAppend
           ? `${keyInfo.sigil || "key"} (${perm.groups.join(", ") || "policy"})`
           : perm.reason;
@@ -656,6 +676,7 @@
     } catch (err) {
       swarmState.scopeExists = false;
       swarmState.canAppend = false;
+      swarmState.canClaimSwarm = false;
       swarmState.hasSwarmInit = false;
       swarmState.statusMessage = err?.message || "Scope unavailable on usher";
       swarmState.records = [];

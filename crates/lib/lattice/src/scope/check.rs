@@ -369,6 +369,13 @@ impl Scope {
             return Ok(CheckStatus::Success);
         }
         if rhex.data.is_empty() {
+            // During UsherSign / QuorumSign, `rhex.data` is intentionally omitted while `data_hash` is set.
+            if rhex.intent.rt == "alias:set" && rhex.intent.data_hash.is_none() {
+                return Ok(CheckStatus::DataIncorrectType {
+                    submitted: "empty".to_string(),
+                    expected: "RhexData::Binary(RtAliasSet)".to_string(),
+                });
+            }
             return Ok(CheckStatus::Success);
         }
         match RhexData::from_slice(&rhex.data) {
@@ -386,6 +393,30 @@ impl Scope {
                 }
                 Ok(CheckStatus::Success)
             }
+            Ok(RhexData::Binary(bin)) if rhex.intent.rt == "alias:set" => {
+                let Ok(alias_set) = crate::rhex::rt_structs::alias::RtAliasSet::from_slice(&bin) else {
+                    return Ok(CheckStatus::DataFailedCborDecode);
+                };
+                if !Rhex::is_valid_alias_label(&alias_set.label) {
+                    return Ok(CheckStatus::InvalidAliasTarget(format!(
+                        "Invalid alias label '{}'",
+                        alias_set.label
+                    )));
+                }
+                if !self.seen_hashes.contains(&alias_set.address) {
+                    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+                    return Ok(CheckStatus::InvalidAliasTarget(format!(
+                        "Target hash {} does not exist in scope '{}'",
+                        URL_SAFE_NO_PAD.encode(alias_set.address),
+                        self.name
+                    )));
+                }
+                Ok(CheckStatus::Success)
+            }
+            Ok(_) if rhex.intent.rt == "alias:set" => Ok(CheckStatus::DataIncorrectType {
+                submitted: "non-binary".to_string(),
+                expected: "RhexData::Binary(RtAliasSet)".to_string(),
+            }),
             Ok(_) => Ok(CheckStatus::Success),
             Err(status) => Ok(status),
         }
@@ -539,5 +570,37 @@ mod tests {
         let (sigil, _, resolved_pk) = resolved.unwrap();
         assert_eq!(sigil, stranger.sigil_bytes());
         assert!(r.sigs[0].validate_with_pq_bytes(&h, &resolved_pk).unwrap());
+    }
+
+    #[test]
+    fn alias_set_requires_existing_hash_in_same_scope() {
+        let usher_pk = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
+        let mut scope = Scope::new(&"test".to_string(), &usher_pk).unwrap();
+        let valid_hash = [11u8; 32];
+        let foreign_hash = [99u8; 32];
+        scope.seen_hashes.insert(valid_hash);
+
+        let make_alias_rhex = |label: &str, addr: [u8; 32]| {
+            let mut r = Rhex::new();
+            r.intent.scope = "test".to_string();
+            r.intent.rt = "alias:set".to_string();
+            let payload = crate::rhex::rt_structs::alias::RtAliasSet {
+                label: label.to_string(),
+                address: addr,
+            }
+            .to_vec()
+            .unwrap();
+            r.data = RhexData::Binary(payload).to_vec().unwrap();
+            r
+        };
+
+        let ok_rhex = make_alias_rhex("latest", valid_hash);
+        assert_eq!(scope.check_control_data(&ok_rhex).unwrap(), CheckStatus::Success);
+
+        let bad_hash_rhex = make_alias_rhex("bad", foreign_hash);
+        assert!(matches!(
+            scope.check_control_data(&bad_hash_rhex).unwrap(),
+            CheckStatus::InvalidAliasTarget(_)
+        ));
     }
 }

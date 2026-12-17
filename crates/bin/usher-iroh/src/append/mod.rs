@@ -184,7 +184,23 @@ pub async fn submit_rhex(
                 });
             }
         }
-        let result = process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await?;
+        let result = match process_request(remote_pk, lattice, rhex, config, enclave, blob_store, storage).await {
+            Ok(res) => res,
+            Err(e) => {
+                let msg = e.to_string();
+                log::warn("query", format!("{}:{} failed: {msg}", log::scope_label(&rhex.intent.scope), rhex.intent.rt));
+                let status = if msg.contains("Alias") {
+                    CheckStatus::AliasNotResolved(msg)
+                } else {
+                    CheckStatus::QueryFailed(msg)
+                };
+                return Ok(ChatterResponse {
+                    version: 0,
+                    response: ChatterResponseType::Rejected(vec![status]),
+                    payload: vec![],
+                });
+            }
+        };
         if rhex.intent.rt == "lattice:genesis" {
         delay_tracker.write().await.clear();
     }

@@ -12,6 +12,7 @@ pub struct StoredKeyInfo {
 #[derive(Debug, Serialize)]
 pub struct GetKeysResponse {
     pub keys: Vec<StoredKeyInfo>,
+    pub ushers: Vec<StoredKeyInfo>,
     pub genesis_ms: Option<i64>,
     pub default_usher: String,
 }

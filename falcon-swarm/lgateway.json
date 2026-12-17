@@ -1,0 +1,6 @@
+{
+  "bind_addr": "127.0.0.1:1978",
+  "enclave": "./falcon-swarm/keys",
+  "usher": "n3QgIuJ-47JKkj7bGd53SZXkZWKWLoUzQsmcGeWet_8",
+  "verbose": false
+}

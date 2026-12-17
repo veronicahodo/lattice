@@ -54,6 +54,30 @@ impl UsherPool {
         Self::default()
     }
 
+    /// Returns all known usher endpoint IDs across scopes and stats, starting with `fallback`.
+    pub async fn known_ushers(&self, fallback: PublicKey) -> Vec<PublicKey> {
+        let mut out = vec![fallback];
+        {
+            let map = self.scope_ushers.read().await;
+            for list in map.values() {
+                for pk in list {
+                    if !out.contains(pk) {
+                        out.push(*pk);
+                    }
+                }
+            }
+        }
+        {
+            let stats = self.stats.read().await;
+            for pk in stats.keys() {
+                if !out.contains(pk) {
+                    out.push(*pk);
+                }
+            }
+        }
+        out
+    }
+
     /// Updates the known usher list for `scope`.
     pub async fn set_scope_ushers(&self, scope: &str, ushers: Vec<PublicKey>) {
         if ushers.is_empty() {

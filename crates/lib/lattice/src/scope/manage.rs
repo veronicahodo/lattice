@@ -119,6 +119,21 @@ impl Scope {
             rt::USHER_DISMISS => handlers::usher::walk::walk_usher_dismiss(rhex, self)?,
 
             rt::POLICY_SET => handlers::policy::walk::walk_policy_set(rhex, self)?,
+            rt::ALIAS_SET => {
+                if let Ok(rhex::data::RhexData::Binary(bin)) =
+                    rhex::data::RhexData::from_slice(&rhex.data)
+                    && let Ok(alias_set) = rhex::rt_structs::alias::RtAliasSet::from_slice(&bin)
+                    && Rhex::is_valid_alias_label(&alias_set.label)
+                    && self.seen_hashes.contains(&alias_set.address)
+                {
+                    let key = alias_set
+                        .label
+                        .strip_prefix('@')
+                        .unwrap_or(&alias_set.label)
+                        .to_ascii_lowercase();
+                    self.aliases.insert(key, alias_set.address);
+                }
+            }
             rt::CHAIN_MERGE => {
                 if let Ok(rhex::data::RhexData::Binary(bin)) =
                     rhex::data::RhexData::from_slice(&rhex.data)
@@ -138,6 +153,9 @@ impl Scope {
             _ => {}
         }
 
+        if let Some(curr) = rhex.curr {
+            self.seen_hashes.insert(curr);
+        }
         for (sigil, ep) in &self.sigil_to_endpoint {
             crate::util::log::register_endpoint_sigil(ep, *sigil);
         }
