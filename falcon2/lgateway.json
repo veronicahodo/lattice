@@ -1,6 +1,0 @@
-{
-  "bind_addr": "127.0.0.1:1978",
-  "enclave": "./falcon2/keys",
-  "usher": "0lwO7Wi6op8tayho_G06-YbCMptgdI__3VefFXiKJO4",
-  "verbose": false
-}
