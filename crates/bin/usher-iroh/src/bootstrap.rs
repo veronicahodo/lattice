@@ -345,6 +345,16 @@ pub async fn bootstrap_root_from_usher(
     if let ChatterResponseType::Rejected(status) = &first.response {
         bail!("Root query:rhex rejected by {}: {:?}", log::short_key(&target_usher), status);
     }
+    log::debug(
+        config.verbose,
+        "bootstrap",
+        format!(
+            "response from {}: {:?}, payload={} record(s)",
+            log::short_key(&target_usher),
+            first.response,
+            first.payload.len()
+        ),
+    );
     if first.payload.is_empty() {
         log::warn("bootstrap", format!("{} returned 0 records for -root-", log::short_key(&target_usher)));
         return Ok(None);
@@ -352,6 +362,17 @@ pub async fn bootstrap_root_from_usher(
 
     let mut applied = 0usize;
     for rhex in &first.payload {
+        log::debug(
+            config.verbose,
+            "bootstrap",
+            format!(
+                "rx rhex scope='{}' rt='{}' prev={} curr={}",
+                log::scope_label(&rhex.intent.scope),
+                rhex.intent.rt,
+                rhex.intent.prev.map(|h| log::short_hash(&h)).unwrap_or_else(|| "none".to_string()),
+                rhex.curr.map(|h| log::short_hash(&h)).unwrap_or_else(|| "none".to_string()),
+            ),
+        );
         if !rhex.intent.scope.is_empty() {
             continue;
         }
@@ -362,6 +383,7 @@ pub async fn bootstrap_root_from_usher(
             if let Some(root) = lattice.scopes.get("")
                 && root.head.is_some()
             {
+                log::debug(config.verbose, "bootstrap", "skipping lattice:genesis (root head already present)");
                 continue;
             }
             lattice.process_lattice_changes(rhex, &config.scopes, &config.verbose)?;
@@ -376,12 +398,23 @@ pub async fn bootstrap_root_from_usher(
         }
 
         let Some(scope) = lattice.scopes.get_mut("") else {
+            log::debug(config.verbose, "bootstrap", format!("skipping '{}' (root scope missing after genesis)", rhex.intent.rt));
             continue;
         };
         if rhex.curr.is_some() && scope.head == rhex.curr {
             continue;
         }
         if rhex.intent.prev != scope.head {
+            log::debug(
+                config.verbose,
+                "bootstrap",
+                format!(
+                    "skipping '{}' (prev={} != local head={})",
+                    rhex.intent.rt,
+                    rhex.intent.prev.map(|h| log::short_hash(&h)).unwrap_or_else(|| "none".to_string()),
+                    scope.head.map(|h| log::short_hash(&h)).unwrap_or_else(|| "none".to_string()),
+                ),
+            );
             continue;
         }
         let status = scope.final_check(rhex, &check_time)?;

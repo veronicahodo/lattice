@@ -146,15 +146,8 @@ pub async fn discover_and_sync_peer_scopes(
                 }
             }
         }
-        if let Some(bu_str) = config.bootstrap_usher.as_deref()
-            && let Ok(raw) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(bu_str.trim())
-            && let Ok(arr) = <[u8; 32]>::try_from(raw)
-            && let Ok(bu_pk) = PublicKey::from_bytes(&arr)
-            && bu_pk != *self_pk
-            && !peers.contains(&bu_pk)
-        {
-            peers.push(bu_pk);
-        }
+        // NOTE: Do not add `--bootstrap-usher` here. It is only queried directly with
+        // `query:rhex` for root ("") during bootstrap, never `swarm:node.status` or `query:heads`.
         let um = appstate.usher_map.read().await;
         for pk in um.keys() {
             if pk != self_pk && !peers.contains(pk) {

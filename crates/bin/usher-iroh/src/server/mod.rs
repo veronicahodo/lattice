@@ -270,19 +270,59 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         gossip.set_genesis_hash(root_gh).await;
     }
 
-    // If `--bootstrap-usher` is set and we don't have root ("") yet, pull root directly
-    // via `query:rhex` BEFORE joining gossip so we learn `genesis_hash` and subscribe to the right topic.
-    if config.bootstrap_usher.as_deref().is_some_and(|s| !s.trim().is_empty())
-        && !appstate.lattice.read().await.scopes.contains_key("")
-    {
-        if let Err(e) = bootstrap::bootstrap_root_from_usher(&config, router.endpoint(), &appstate, &pk).await {
-            log::warn("bootstrap", format!("direct root query:rhex failed: {e}"));
+    // If `--bootstrap-usher` is set and we don't have root ("") with a genesis_hash yet,
+    // pull root directly via `query:rhex` BEFORE joining gossip so we learn `genesis_hash`
+    // and subscribe to the right topic.
+    let has_bootstrap_usher = config.bootstrap_usher.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_root_genesis = appstate
+        .lattice
+        .read()
+        .await
+        .scopes
+        .get("")
+        .and_then(|s| s.genesis_hash)
+        .is_some();
+    log::debug(
+        config.verbose,
+        "bootstrap",
+        format!(
+            "startup check: has_bootstrap_usher={has_bootstrap_usher}, has_root_genesis={has_root_genesis}"
+        ),
+    );
+    if has_bootstrap_usher && !has_root_genesis {
+        match bootstrap::bootstrap_root_from_usher(&config, router.endpoint(), &appstate, &pk).await {
+            Ok(Some(gh)) => {
+                log::debug(
+                    config.verbose,
+                    "bootstrap",
+                    format!("root genesis ready ({}); proceeding to gossip", log::short_hash(&gh)),
+                );
+            }
+            Ok(None) => {
+                log::warn("bootstrap", "direct root query:rhex returned no genesis_hash; deferring gossip join");
+            }
+            Err(e) => {
+                log::warn("bootstrap", format!("direct root query:rhex failed: {e}; deferring gossip join"));
+            }
         }
     }
 
-    // Join iroh-gossip topics for all loaded scopes
-    if let Err(e) = gossip.join_all_scopes(&appstate, &config, &pk).await {
-        log::warn("gossip", format!("initial scope join failed: {e}"));
+    let ready_for_gossip = !has_bootstrap_usher
+        || appstate
+            .lattice
+            .read()
+            .await
+            .scopes
+            .get("")
+            .and_then(|s| s.genesis_hash)
+            .is_some();
+    if ready_for_gossip {
+        // Join iroh-gossip topics for all loaded scopes
+        if let Err(e) = gossip.join_all_scopes(&appstate, &config, &pk).await {
+            log::warn("gossip", format!("initial scope join failed: {e}"));
+        }
+    } else {
+        log::debug(config.verbose, "gossip", "skipping initial gossip join until root genesis_hash is synced");
     }
 
     // Background Actor-scope blob verification & repair
@@ -291,14 +331,26 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         let repair_ep = router.endpoint().clone();
         let repair_cfg = Arc::clone(&config);
         tokio::spawn(async move {
-            crate::gossip::sync::discover_and_sync_peer_scopes(
-                &repair_state,
-                &repair_ep,
-                &repair_cfg,
-                &pk,
-            )
-            .await;
-            let _ = repair_state.gossip.join_all_scopes(&repair_state, &repair_cfg, &pk).await;
+            let has_root_gh = repair_state
+                .lattice
+                .read()
+                .await
+                .scopes
+                .get("")
+                .and_then(|s| s.genesis_hash)
+                .is_some();
+            if has_root_gh || repair_cfg.bootstrap_usher.as_deref().is_none_or(|s| s.trim().is_empty()) {
+                crate::gossip::sync::discover_and_sync_peer_scopes(
+                    &repair_state,
+                    &repair_ep,
+                    &repair_cfg,
+                    &pk,
+                )
+                .await;
+                let _ = repair_state.gossip.join_all_scopes(&repair_state, &repair_cfg, &pk).await;
+            } else {
+                log::debug(repair_cfg.verbose, "sync", "skipping background peer discovery until root genesis_hash is synced");
+            }
             let scope_names: Vec<String> = {
                 repair_state.lattice.read().await.scopes.keys().cloned().collect()
             };
