@@ -141,4 +141,12 @@ pub enum Commands {
         #[arg(long, default_value_t = 10.0)]
         percent: f32,
     },
+    /// Export active root ("") actor and mirror EndpointIds as a JSON array.
+    ExportBootstrap {
+        #[arg(short, long, default_value = UsherIrohConfig::DEFAULT_CONFIG)]
+        config: String,
+        /// Output JSON file path (prints to stdout if omitted).
+        #[arg(short, long)]
+        output: Option<String>,
+    },
 }

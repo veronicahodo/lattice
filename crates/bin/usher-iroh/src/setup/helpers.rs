@@ -177,3 +177,75 @@ pub async fn is_node_already_enrolled(
     false
 }
 
+/// Generates a default node key (if the enclave is empty) and writes a default
+/// `config.json` at `cfg_path` along with required data directories.
+pub fn ensure_default_config(
+    cfg_path: &str,
+    enclave_override: Option<&str>,
+    bootstrap_usher: Option<String>,
+    bootstrap_scope: Option<String>,
+) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::path::Path;
+
+    let path = Path::new(cfg_path);
+    let base_dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let base = base_dir.to_string_lossy();
+    let base = base.trim_end_matches('/');
+
+    let keys_dir = match enclave_override.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => format!("{}/", e.trim_end_matches('/')),
+        None => format!("{base}/keys/"),
+    };
+    fs::create_dir_all(&keys_dir)?;
+    fs::create_dir_all(format!("{base}/scopes/"))?;
+    fs::create_dir_all(format!("{base}/trans/"))?;
+    fs::create_dir_all(format!("{base}/bootstrap/"))?;
+
+    let mut enc = Enclave::new(Some(&keys_dir));
+    enc.populate()?;
+    let (sigil, pk_b64) = if let Some(first_pk) = enc.keys.first().copied() {
+        let pk = PublicKey::from_bytes(&first_pk)?;
+        let sigil = enc.sigil_for_iroh(&pk)?;
+        log::info("init", format!("using existing key 💠{} from {keys_dir}", Key::format_sigil_10(&sigil)));
+        (sigil, URL_SAFE_NO_PAD.encode(pk.as_bytes()))
+    } else {
+        let k = import_or_generate_key(&keys_dir, "node", None)?;
+        let sigil = k.sigil_bytes();
+        let pk = k.pk.ok_or_else(|| anyhow::anyhow!("Generated key missing public key"))?;
+        log::ok(
+            "init",
+            format!(
+                "generated new node key 💠{} ({})",
+                k.to_sigid_id(),
+                URL_SAFE_NO_PAD.encode(pk.as_bytes())
+            ),
+        );
+        (sigil, URL_SAFE_NO_PAD.encode(pk.as_bytes()))
+    };
+
+    let json = serde_json::json!({
+        "config": cfg_path,
+        "bind": "0.0.0.0",
+        "port": 1984,
+        "root": format!("{base}/"),
+        "enclave": keys_dir,
+        "usher_key": Key::format_sigil_10(&sigil).to_lowercase(),
+        "i_am": format!("{base}/iam.cbor"),
+        "scopes": format!("{base}/scopes/"),
+        "usher_map": format!("{base}/ushers.cbor"),
+        "trans_registry": format!("{base}/trans.cbor"),
+        "trans_store": format!("{base}/trans/"),
+        "bootstrap": format!("{base}/bootstrap/"),
+        "bootstrap_usher": bootstrap_usher,
+        "bootstrap_scope": bootstrap_scope,
+        "storage_share": StorageShareConfig::default(),
+        "auto_approve": false
+    });
+    fs::write(cfg_path, serde_json::to_string_pretty(&json)?)?;
+    log::ok("config", format!("wrote default config to {cfg_path} (EndpointId: {pk_b64})"));
+    Ok(())
+}

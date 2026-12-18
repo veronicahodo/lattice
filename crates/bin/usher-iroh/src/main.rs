@@ -59,8 +59,20 @@ async fn main() {
         } => {
             let enclave = cli.enclave;
             let verbose = cli.verbose;
-            log::debug(verbose, "config", format!("loading {config}"));
             let config_string = config.clone();
+            if !std::path::Path::new(&config_string).exists() {
+                log::info("config", format!("{config_string} not found — generating default config and node key"));
+                if let Err(e) = setup::helpers::ensure_default_config(
+                    &config_string,
+                    enclave.as_deref(),
+                    bootstrap_usher.clone(),
+                    bootstrap_scope.clone(),
+                ) {
+                    log::err("config", format!("failed to generate default config: {e}"));
+                    exit(1);
+                }
+            }
+            log::debug(verbose, "config", format!("loading {config}"));
             let config = UsherIrohConfig::from_disk(config);
             if config.is_err() {
                 log::err(
@@ -132,6 +144,12 @@ async fn main() {
         Commands::Join { uri, usher, key, key_file, dir, medium, percent } => {
             if let Err(e) = setup::run_join(uri, usher, key, key_file, dir, medium, percent).await {
                 log::err("join", format!("{e}"));
+                exit(1);
+            }
+        }
+        Commands::ExportBootstrap { config, output } => {
+            if let Err(e) = setup::run_export_bootstrap(config, output) {
+                log::err("bootstrap", format!("{e}"));
                 exit(1);
             }
         }
