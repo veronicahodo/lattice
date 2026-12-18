@@ -8,7 +8,7 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
 
 use anyhow::Result;
 use futures_lite::StreamExt;
-use iroh::{Endpoint, PublicKey};
+use iroh::{Endpoint, PublicKey, SecretKey};
 use iroh_gossip::{Event, Gossip, GossipReceiver, GossipSender};
 use lattice::Rhex;
 use tokio::sync::{Mutex, RwLock};
@@ -38,6 +38,8 @@ pub struct GossipService {
     endpoint: Endpoint,
     senders: Arc<RwLock<HashMap<String, GossipSender>>>,
     sync_state: Arc<Mutex<SyncState>>,
+    genesis_hash: Arc<RwLock<Option<[u8; 32]>>>,
+    secret_key: Arc<RwLock<Option<SecretKey>>>,
 }
 
 impl GossipService {
@@ -49,7 +51,21 @@ impl GossipService {
             endpoint,
             senders: Arc::new(RwLock::new(HashMap::new())),
             sync_state: Arc::new(Mutex::new(SyncState::default())),
+            genesis_hash: Arc::new(RwLock::new(None)),
+            secret_key: Arc::new(RwLock::new(None)),
         }
+    }
+
+    pub async fn set_genesis_hash(&self, genesis_hash: Option<[u8; 32]>) {
+        *self.genesis_hash.write().await = genesis_hash;
+    }
+
+    pub async fn get_genesis_hash(&self) -> Option<[u8; 32]> {
+        *self.genesis_hash.read().await
+    }
+
+    pub async fn set_secret_key(&self, secret: SecretKey) {
+        *self.secret_key.write().await = Some(secret);
     }
 
     /// Joins the gossip swarm for `scope` with `bootstrap_peers` and spawns a
@@ -70,8 +86,24 @@ impl GossipService {
                 }
             }
 
+            let genesis_hash = match self.get_genesis_hash().await {
+                Some(gh) => Some(gh),
+                None => {
+                    let gh = appstate
+                        .lattice
+                        .read()
+                        .await
+                        .scopes
+                        .get("")
+                        .and_then(|s| s.genesis_hash);
+                    if gh.is_some() {
+                        self.set_genesis_hash(gh).await;
+                    }
+                    gh
+                }
+            };
             let peer_count = bootstrap_peers.len();
-            let topic_id = topic_id_for_scope(&scope);
+            let topic_id = topic_id_for_scope(genesis_hash, &scope);
             let topic = self.gossip.subscribe(topic_id, bootstrap_peers).await?;
             let (sender, receiver) = topic.split();
 
@@ -141,13 +173,18 @@ impl GossipService {
         let Some(curr_hash) = rhex.curr else {
             return Ok(());
         };
-        let announcement = HeadAnnouncement {
+        let mut announcement = HeadAnnouncement {
             scope: rhex.intent.scope.clone(),
             curr_hash,
             prev_hash: rhex.intent.prev,
             at: rhex.context.as_ref().map(|c| c.at).unwrap_or(0),
             usher,
+            sig: Vec::new(),
         };
+        let genesis_hash = self.get_genesis_hash().await;
+        if let Some(secret) = self.secret_key.read().await.as_ref() {
+            announcement.sign(secret, genesis_hash);
+        }
         let bytes = announcement.to_vec()?;
 
         let guard = self.senders.read().await;
@@ -183,6 +220,58 @@ async fn run_scope_gossip_loop(
             continue;
         };
         if ann.scope != scope {
+            continue;
+        }
+
+        // Gate BEFORE rate-limiting or pulling: verify signature and scope usher role.
+        let genesis_hash = match gossip.get_genesis_hash().await {
+            Some(gh) => Some(gh),
+            None => appstate
+                .lattice
+                .read()
+                .await
+                .scopes
+                .get("")
+                .and_then(|s| s.genesis_hash),
+        };
+        if !ann.verify(genesis_hash) {
+            log::debug(
+                config.verbose,
+                "gossip",
+                format!(
+                    "dropped unsigned/invalid HeadAnnouncement for {} from {}",
+                    log::scope_label(&ann.scope),
+                    log::short_key(&msg.delivered_from)
+                ),
+            );
+            continue;
+        }
+        let is_authorized_usher = {
+            let now_gt = time::get_current_time();
+            let lat = appstate.lattice.read().await;
+            match lat.scopes.get(&ann.scope) {
+                Some(sc) => sc
+                    .ushers_at(now_gt)
+                    .map(|by_role| {
+                        use lattice::rhex::rt_structs::usher::UsherRole;
+                        [UsherRole::Actor, UsherRole::Mirror, UsherRole::Quorum]
+                            .iter()
+                            .any(|role| by_role.get(role).is_some_and(|m| m.contains_key(&ann.usher)))
+                    })
+                    .unwrap_or(false),
+                None => true,
+            }
+        };
+        if !is_authorized_usher {
+            log::debug(
+                config.verbose,
+                "gossip",
+                format!(
+                    "dropped HeadAnnouncement from unauthorized usher {} for {}",
+                    log::short_key(&ann.usher),
+                    log::scope_label(&ann.scope)
+                ),
+            );
             continue;
         }
 

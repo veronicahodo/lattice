@@ -136,3 +136,11 @@ Current Time: GT[0.00.00@000.028.213]
 [INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
 [INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
 [INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[DEBUG] [usher-iroh] net     | conn ep:TZG4-GVN9-ZYMV-ES3T
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:swarm:node.status)]
+[DEBUG] [usher-iroh] net     | conn ep:TZG4-GVN9-ZYMV-ES3T
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:swarm:node.status)]
+[DEBUG] [usher-iroh] net     | conn ep:TZG4-GVN9-ZYMV-ES3T
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:swarm:node.status)]
+[DEBUG] [usher-iroh] net     | conn ep:TZG4-GVN9-ZYMV-ES3T
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:swarm:node.status)]

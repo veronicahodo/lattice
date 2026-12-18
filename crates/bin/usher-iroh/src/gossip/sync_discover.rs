@@ -198,7 +198,8 @@ pub async fn discover_and_sync_peer_scopes(
             ));
         }
 
-        let Ok(resps) = send_chatter_quiet(
+        let mut scope_list: Vec<String> = Vec::new();
+        if let Ok(resps) = send_chatter_quiet(
             endpoint,
             ChatterRequest {
                 version: 0,
@@ -207,24 +208,14 @@ pub async fn discover_and_sync_peer_scopes(
             },
         )
         .await
-        else {
-            continue;
-        };
-        let Some(reply) = resps.first().and_then(|r| r.payload.first()) else {
-            continue;
-        };
-        let Ok(lattice::rhex::data::RhexData::Json(jbytes)) =
-            lattice::rhex::data::RhexData::from_slice(&reply.data)
-        else {
-            continue;
-        };
-        let Ok(report) =
-            serde_json::from_slice::<lattice::rhex::rt_structs::swarm::NodeStatusReport>(&jbytes)
-        else {
-            continue;
-        };
-
-        let mut scope_list: Vec<String> = report.scopes.into_iter().map(|s| s.scope).collect();
+            && let Some(reply) = resps.first().and_then(|r| r.payload.first())
+            && let Ok(lattice::rhex::data::RhexData::Json(jbytes)) =
+                lattice::rhex::data::RhexData::from_slice(&reply.data)
+            && let Ok(report) =
+                serde_json::from_slice::<lattice::rhex::rt_structs::swarm::NodeStatusReport>(&jbytes)
+        {
+            scope_list = report.scopes.into_iter().map(|s| s.scope).collect();
+        }
         for req_sc in [String::new(), config.swarm_scope.clone()] {
             if !scope_list.contains(&req_sc) {
                 scope_list.push(req_sc);
@@ -292,16 +283,29 @@ pub async fn discover_and_sync_peer_scopes(
                 prev_hash: None,
                 usher: peer,
                 at: 0,
+                sig: Vec::new(),
             };
-            if let Err(e) =
-                sync_from_announcement(&ann, peer, endpoint, appstate, config, &appstate.gossip)
-                    .await
-            {
-                log::debug(
-                    config.verbose,
-                    "sync",
-                    format!("peer scope '{}' sync skipped: {e}", sc_name),
-                );
+            match sync_from_announcement(&ann, peer, endpoint, appstate, config, &appstate.gossip).await {
+                Ok(()) => {
+                    if sc_name.is_empty() {
+                        let gh = appstate
+                            .lattice
+                            .read()
+                            .await
+                            .scopes
+                            .get("")
+                            .and_then(|s| s.genesis_hash);
+                        if gh.is_some() {
+                            appstate.gossip.set_genesis_hash(gh).await;
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn(
+                        "sync",
+                        format!("peer scope '{}' sync failed: {e}", if sc_name.is_empty() { "-root-" } else { &sc_name }),
+                    );
+                }
             }
         }
     }
