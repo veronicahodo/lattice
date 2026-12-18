@@ -270,19 +270,14 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
         gossip.set_genesis_hash(root_gh).await;
     }
 
-    // If `--bootstrap-usher` is set and we don't have root ("") yet, sync root directly
-    // BEFORE joining gossip so we learn `genesis_hash` and subscribe to the right topic.
+    // If `--bootstrap-usher` is set and we don't have root ("") yet, pull root directly
+    // via `query:rhex` BEFORE joining gossip so we learn `genesis_hash` and subscribe to the right topic.
     if config.bootstrap_usher.as_deref().is_some_and(|s| !s.trim().is_empty())
         && !appstate.lattice.read().await.scopes.contains_key("")
     {
-        log::info("sync", "bootstrapping root scope (-root-) from --bootstrap-usher before joining gossip");
-        crate::gossip::sync::discover_and_sync_peer_scopes(
-            &appstate,
-            router.endpoint(),
-            &config,
-            &pk,
-        )
-        .await;
+        if let Err(e) = bootstrap::bootstrap_root_from_usher(&config, router.endpoint(), &appstate, &pk).await {
+            log::warn("bootstrap", format!("direct root query:rhex failed: {e}"));
+        }
     }
 
     // Join iroh-gossip topics for all loaded scopes

@@ -267,3 +267,156 @@ pub async fn verify_and_rehydrate_scope(
     );
     Ok(Some(scope_obj))
 }
+
+/// Directly pulls the root (`""`) scope chain from `--bootstrap-usher` using `query:rhex`
+/// (never `query:heads` or `swarm:node.status`), applies and persists records locally,
+/// and returns the root `genesis_hash` so the node can subscribe to the namespaced gossip topic.
+pub async fn bootstrap_root_from_usher(
+    config: &UsherIrohConfig,
+    endpoint: &Endpoint,
+    appstate: &crate::server::appstate::AppState,
+    self_pk: &PublicKey,
+) -> Result<Option<[u8; 32]>> {
+    let Some(bu_str) = config
+        .bootstrap_usher
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    let raw = URL_SAFE_NO_PAD
+        .decode(bu_str)
+        .map_err(|e| anyhow::anyhow!("Invalid --bootstrap-usher base64: {e}"))?;
+    let arr: [u8; 32] = raw
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("--bootstrap-usher must decode to 32 bytes"))?;
+    let target_usher = PublicKey::from_bytes(&arr)?;
+    if &target_usher == self_pk {
+        return Ok(None);
+    }
+
+    let self_sigil = {
+        let enc = appstate.enclave.read().await;
+        enc.sigil_for_iroh(self_pk)
+            .unwrap_or_else(|_| lattice::rhex::signature::sigil_bytes_for_pk(self_pk.as_bytes()))
+    };
+
+    let req_struct = lattice::rhex::rt_structs::request::RtRequestRhex {
+        identifiers: vec![],
+        include_data: Some(true),
+        max_inline_bytes: None,
+    };
+    let q_data = RhexData::Binary(req_struct.to_vec()?);
+    let mut intent = RhexIntent::new();
+    intent.scope = String::new();
+    intent.author = self_sigil;
+    intent.usher = target_usher;
+    intent.rt = "query:rhex".to_string();
+    intent.data_hash = Some(q_data.get_data_hash());
+
+    let mut req_rhex = Rhex::build_with(&intent, &None, &vec![], &Some(q_data.to_vec()?));
+    {
+        let enc = appstate.enclave.read().await;
+        let sig_hash = req_rhex.get_hash(RhexSignatureType::Author);
+        let (is_pq, pk_bytes, sig) = enc.sign_agile(self_pk, &sig_hash)?;
+        req_rhex.sigs.push(RhexSignature::from_agile_inline(
+            is_pq,
+            pk_bytes,
+            sig,
+            RhexSignatureType::Author,
+        ));
+    }
+
+    log::info(
+        "bootstrap",
+        format!("pulling root scope (-root-) via query:rhex from {}", log::short_key(&target_usher)),
+    );
+
+    let req = ChatterRequest {
+        version: 0,
+        address: target_usher,
+        request: ChatterRequestType::Submit(req_rhex),
+    };
+    let responses = lattice::comms::submit::submit_with_endpoint(endpoint, vec![req]).await?;
+    let Some(first) = responses.first() else {
+        bail!("Empty response to root query:rhex from {}", log::short_key(&target_usher));
+    };
+    if let ChatterResponseType::Rejected(status) = &first.response {
+        bail!("Root query:rhex rejected by {}: {:?}", log::short_key(&target_usher), status);
+    }
+    if first.payload.is_empty() {
+        log::warn("bootstrap", format!("{} returned 0 records for -root-", log::short_key(&target_usher)));
+        return Ok(None);
+    }
+
+    let mut applied = 0usize;
+    for rhex in &first.payload {
+        if !rhex.intent.scope.is_empty() {
+            continue;
+        }
+        let check_time = rhex.context.as_ref().map(|c| c.at).unwrap_or(0);
+        let mut lattice = appstate.lattice.write().await;
+
+        if rhex.intent.rt == "lattice:genesis" {
+            if let Some(root) = lattice.scopes.get("")
+                && root.head.is_some()
+            {
+                continue;
+            }
+            lattice.process_lattice_changes(rhex, &config.scopes, &config.verbose)?;
+            if let Some(root) = lattice.scopes.get_mut("") {
+                root.head = rhex.curr;
+                root.updated = check_time;
+            }
+            drop(lattice);
+            crate::append::store::append_disk(rhex, &config.scopes).await?;
+            applied += 1;
+            continue;
+        }
+
+        let Some(scope) = lattice.scopes.get_mut("") else {
+            continue;
+        };
+        if rhex.curr.is_some() && scope.head == rhex.curr {
+            continue;
+        }
+        if rhex.intent.prev != scope.head {
+            continue;
+        }
+        let status = scope.final_check(rhex, &check_time)?;
+        if status.len() != 1 || status[0] != lattice::rhex::check::CheckStatus::Success {
+            bail!(
+                "Root bootstrap rejected `{}`: {:?}",
+                rhex.intent.rt,
+                status
+            );
+        }
+        scope.process_scope_changes(rhex)?;
+        scope.head = rhex.curr;
+        scope.updated = check_time;
+        drop(lattice);
+        crate::append::store::append_disk(rhex, &config.scopes).await?;
+        applied += 1;
+    }
+
+    let root_gh = appstate
+        .lattice
+        .read()
+        .await
+        .scopes
+        .get("")
+        .and_then(|s| s.genesis_hash);
+    if root_gh.is_some() {
+        appstate.gossip.set_genesis_hash(root_gh).await;
+    }
+    log::ok(
+        "bootstrap",
+        format!(
+            "synced {applied} root record(s) from {} (genesis={})",
+            log::short_key(&target_usher),
+            root_gh.map(|h| log::short_hash(&h)).unwrap_or_else(|| "none".to_string())
+        ),
+    );
+    Ok(root_gh)
+}
