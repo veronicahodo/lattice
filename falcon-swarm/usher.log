@@ -125,3 +125,14 @@ Current Time: GT[0.00.00@000.028.213]
 [OK   ] [usher-iroh] append  | swarm record:data -> 723fbd43
 [INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:head)]
 [INFO ] [usher-iroh] rpc     | 1 req [usher(alias:set)]
+[DEBUG] [usher-iroh] net     | conn ep:GM6A-VD1G-P7QX-XGKV
+[DEBUG] [usher-iroh] net     | conn ep:GM6A-VD1G-P7QX-XGKV
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(-root-:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:query:rhex)]
+[INFO ] [usher-iroh] rpc     | 1 req [submit(swarm:swarm:node.status)]

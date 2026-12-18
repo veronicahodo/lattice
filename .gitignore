@@ -35,5 +35,8 @@ target
 # dir for it to stop freaking out
 /ra-target
 
+# So our shit doesn't keep uploading to GitHub
+/falcon2/
+
 # Fucking macOS
 .DS_Store

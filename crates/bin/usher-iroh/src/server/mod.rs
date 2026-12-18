@@ -99,11 +99,36 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
     }
 
     // Set up listener & gossip
-    let endpoint = Endpoint::builder(N0)
-        .secret_key(secret)
-        .alpns(vec![PROTOCOL_ALPN.to_vec(), lattice::comms::BLOB_PROTOCOL.to_vec(), iroh_gossip::ALPN.to_vec()])
-        .bind()
-        .await?;
+    let alpns = vec![
+        PROTOCOL_ALPN.to_vec(),
+        lattice::comms::BLOB_PROTOCOL.to_vec(),
+        iroh_gossip::ALPN.to_vec(),
+    ];
+    let bind_ip: std::net::IpAddr = config
+        .bind
+        .trim()
+        .parse()
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+    let endpoint = if bind_ip.is_loopback() {
+        let sock_addr = std::net::SocketAddr::new(bind_ip, config.port);
+        log::info(
+            "net",
+            format!("loopback bind ({sock_addr}) — public relays & DNS discovery disabled"),
+        );
+        Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr(sock_addr)?
+            .secret_key(secret)
+            .alpns(alpns)
+            .bind()
+            .await?
+    } else {
+        Endpoint::builder(N0)
+            .secret_key(secret)
+            .alpns(alpns)
+            .bind()
+            .await?
+    };
     let addr = endpoint.addr();
     let addr_string = get_addresses(addr.ip_addrs().collect());
     let _ips = socket_addrs_to_ip_bytes(addr.ip_addrs());
@@ -309,9 +334,9 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
     }
 
 
-    // If `--join <seed_pubkey>` (or `bootstrap_usher`) is set, enroll with the seed usher
-    // and pull trusted encrypted config once approved.
-    if let Some(seed_b64) = config.join.clone().or_else(|| config.bootstrap_usher.clone()) {
+    // Only send `request:swarm.join` when `--join <seed_pubkey>` is explicitly passed.
+    // `--bootstrap-usher` is strictly for discovering/syncing root (""), never auto-joining a swarm.
+    if let Some(seed_b64) = config.join.clone() {
         let seed_trimmed = seed_b64.trim().to_string();
         if !seed_trimmed.is_empty() {
             let join_ep = router.endpoint().clone();
@@ -362,6 +387,13 @@ pub async fn run(config: Arc<UsherIrohConfig>) -> Result<()> {
                                     }
                                 }
                             }
+                            crate::gossip::sync::discover_and_sync_peer_scopes(
+                                &join_state,
+                                &join_ep,
+                                &join_cfg,
+                                &pk,
+                            )
+                            .await;
                             break;
                         }
                         Ok(resp) => {
